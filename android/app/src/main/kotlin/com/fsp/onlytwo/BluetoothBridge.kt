@@ -255,7 +255,7 @@ internal class BluetoothBridge(private val activity: Activity, messenger: Binary
     companion object {
         const val PERMISSION_REQUEST = 102
         private val SERVICE_UUID = UUID.fromString("1733b79f-bfd4-4a2d-b985-48a45297690b")
-        private val framePattern = Regex("OT6:[A-Za-z0-9_-]{66,747}")
+        private val framePattern = Regex("O[TC]6:[A-Za-z0-9_-]{66,747}")
         private const val MIN_FRAME_SIZE = 70
         private const val MAX_FRAME_SIZE = 751
         private const val IO_TIMEOUT_MS = 15_000L

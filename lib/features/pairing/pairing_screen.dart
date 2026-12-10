@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/chat_history.dart';
 import 'pairing_repository.dart';
 
 class PairingScreen extends StatefulWidget {
@@ -250,6 +251,10 @@ class _PairingScreenState extends State<PairingScreen> {
         const SizedBox(height: 8),
         const Text('Instalación anterior'),
         SelectableText(archive.peerId),
+        if (archive.messages.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          ChatHistory(messages: archive.messages),
+        ],
         if (archive.endedLocally)
           OutlinedButton.icon(
             onPressed: _model.busy ? null : () => _copyNotice(archive),

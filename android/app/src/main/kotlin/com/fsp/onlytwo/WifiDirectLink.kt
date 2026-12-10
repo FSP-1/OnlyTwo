@@ -192,7 +192,7 @@ internal class WifiDirectLink(
         private const val FRAME_TIMEOUT_MS = 10_000
         private const val CONNECT_ATTEMPT_MS = 2_000
         private const val CONNECT_WINDOW_MS = 15_000L
-        private val framePattern = Regex("OT7:[A-Za-z0-9_-]{66,1430}")
+        private val framePattern = Regex("O[TC]7:[A-Za-z0-9_-]{66,1430}")
 
         fun isFrame(frame: String): Boolean =
             frame.length in MIN_FRAME_SIZE..MAX_FRAME_SIZE && framePattern.matches(frame)

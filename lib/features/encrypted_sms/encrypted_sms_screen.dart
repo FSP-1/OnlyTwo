@@ -3,19 +3,31 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/chat_history.dart';
+import '../chat/chat_message.dart';
+import '../chat/private_chat_controller.dart';
 import '../pairing/pairing_repository.dart';
 
 class EncryptedSmsScreen extends StatefulWidget {
-  const EncryptedSmsScreen({super.key, required this.repository});
+  const EncryptedSmsScreen({
+    super.key,
+    required this.repository,
+    this.privateChat = false,
+  });
 
   final PairingRepository repository;
+  final bool privateChat;
 
   @override
   State<EncryptedSmsScreen> createState() => _EncryptedSmsScreenState();
 }
 
 class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
-  late final _model = _EncryptedSmsViewModel(widget.repository);
+  late final _chat = widget.privateChat
+      ? PrivateChatController(widget.repository, ChatTransport.sms)
+      : null;
+  late final _model = _EncryptedSmsViewModel(widget.repository, _chat);
+  int get _maxBytes => _chat?.maxTextBytes ?? maxSmsPlaintextBytes;
   final _form = GlobalKey<FormState>();
   final _destination = TextEditingController();
   final _message = TextEditingController();
@@ -29,6 +41,7 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
   @override
   void dispose() {
     _model.dispose();
+    _chat?.dispose();
     _destination.dispose();
     _message.dispose();
     super.dispose();
@@ -43,7 +56,9 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('SMS cifrado')),
+    appBar: AppBar(
+      title: Text(widget.privateChat ? 'Chat · SMS cifrado' : 'SMS cifrado'),
+    ),
     body: SafeArea(
       child: ListenableBuilder(
         listenable: _model,
@@ -52,9 +67,11 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
           child: ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              const Text(
-                'Usa texto de prueba y mantén esta pantalla abierta en ambos móviles. '
-                'Cada envío usa un SMS y puede tener coste.',
+              Text(
+                widget.privateChat
+                    ? 'Mantén el chat por SMS abierto en ambos móviles. Cada envío usa un SMS y puede tener coste.'
+                    : 'Usa texto de prueba y mantén esta pantalla abierta en ambos móviles. '
+                          'Cada envío usa un SMS y puede tener coste.',
               ),
               const SizedBox(height: 8),
               OutlinedButton(
@@ -78,6 +95,10 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
                     : 'Introduce un número con prefijo internacional.',
               ),
               const SizedBox(height: 8),
+              if (_chat != null) ...[
+                ChatHistory.live(_chat),
+                const SizedBox(height: 8),
+              ],
               ValueListenableBuilder(
                 valueListenable: _message,
                 builder: (context, value, _) => TextFormField(
@@ -87,14 +108,16 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
                   enableSuggestions: false,
                   maxLines: 2,
                   decoration: InputDecoration(
-                    labelText: 'Texto de prueba',
+                    labelText: widget.privateChat
+                        ? 'Mensaje'
+                        : 'Texto de prueba',
                     helperText:
-                        '${utf8.encode(value.text).length}/$maxSmsPlaintextBytes bytes UTF-8',
+                        '${utf8.encode(value.text).length}/$_maxBytes bytes UTF-8',
                   ),
                   validator: (value) {
                     final bytes = utf8.encode(value ?? '').length;
-                    return bytes == 0 || bytes > maxSmsPlaintextBytes
-                        ? 'Escribe entre 1 y $maxSmsPlaintextBytes bytes de texto.'
+                    return bytes == 0 || bytes > _maxBytes
+                        ? 'Escribe entre 1 y $_maxBytes bytes de texto.'
                         : null;
                   },
                 ),
@@ -107,8 +130,10 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
               const SizedBox(height: 16),
               Semantics(liveRegion: true, child: Text(_model.status)),
               const SizedBox(height: 8),
-              const Text('Último texto autenticado'),
-              SelectableText(_model.received ?? '—'),
+              if (!widget.privateChat) ...[
+                const Text('Último texto autenticado'),
+                SelectableText(_model.received ?? '—'),
+              ],
             ],
           ),
         ),
@@ -118,11 +143,16 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
 }
 
 class _EncryptedSmsViewModel extends ChangeNotifier {
-  _EncryptedSmsViewModel(this._repository) {
+  _EncryptedSmsViewModel(this._repository, this._chat) {
     _channel.setMethodCallHandler((call) async {
       final frame = call.arguments;
       if (_disposed || call.method != 'received' || frame is! String) return;
       try {
+        final chat = _chat;
+        if (chat != null) {
+          await chat.receive(frame);
+          return;
+        }
         final plaintext = await _repository.openSms(frame);
         if (!_disposed && plaintext != null) {
           received = plaintext;
@@ -141,6 +171,7 @@ class _EncryptedSmsViewModel extends ChangeNotifier {
   static final destinationPattern = RegExp(r'^\+[1-9][0-9]{6,14}$');
 
   final PairingRepository _repository;
+  final PrivateChatController? _chat;
   bool ready = false;
   bool busy = false;
   bool _disposed = false;
@@ -148,6 +179,7 @@ class _EncryptedSmsViewModel extends ChangeNotifier {
   String? received;
 
   Future<bool> initialize() => _perform('Comprobando el vínculo…', () async {
+    await _chat?.refresh();
     ready = (await _repository.load()).stage == PairingStage.active;
     return ready
         ? 'Listo para la prueba.'
@@ -162,12 +194,20 @@ class _EncryptedSmsViewModel extends ChangeNotifier {
   Future<bool> send(String destination, String text) => _perform(
     'Preparando el SMS cifrado…',
     () async {
-      final frame = await _repository.sealSms(text);
-      if (_disposed) return '';
-      await _channel.invokeMethod<void>('send', {
-        'destination': destination,
-        'frame': frame,
-      });
+      Future<void> submit(String frame) async {
+        if (_disposed) throw const TransportException('La pantalla se cerró.');
+        await _channel.invokeMethod<void>('send', {
+          'destination': destination,
+          'frame': frame,
+        });
+      }
+
+      final chat = _chat;
+      if (chat == null) {
+        await submit(await _repository.sealSms(text));
+      } else {
+        await chat.send(text, submit);
+      }
       return 'Android confirmó el envío. Comprueba el texto en el otro móvil.';
     },
   );

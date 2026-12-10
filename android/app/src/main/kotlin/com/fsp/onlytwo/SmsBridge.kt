@@ -201,7 +201,7 @@ internal class SmsBridge(private val activity: Activity, messenger: BinaryMessen
     companion object {
         const val PERMISSION_REQUEST = 101
         private val destinationPattern = Regex("""\+[1-9][0-9]{6,14}""")
-        private val encryptedPattern = Regex("OT5:[A-Za-z0-9_-]{66,156}")
+        private val encryptedPattern = Regex("O[TC]5:[A-Za-z0-9_-]{66,156}")
         private val probePattern = Regex("ONLYTWO-PROBE:([0-9A-F]{8})")
     }
 }

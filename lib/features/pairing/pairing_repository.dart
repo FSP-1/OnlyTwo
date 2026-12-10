@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/communication/encrypted_transport_frame.dart';
+import '../chat/chat_message.dart';
 import '../identity/local_identity_repository.dart';
 import 'pairing_protocol.dart';
 
@@ -141,53 +142,144 @@ class PairingRepository {
   Future<String> sealWifiDirect(String text) =>
       _seal(text, EncryptedTransport.wifiDirect);
 
-  Future<String> _seal(String text, EncryptedTransport transport) => _serial(
-    () async {
-      final state = await _current();
-      final session = state.session;
-      if (session == null || !session.active) {
-        throw const TransportException('Vincula los móviles antes de enviar.');
-      }
-      final counters = state.countersFor(transport).reserve();
-      final wire = await EncryptedTransportFrame.seal(
-        text: text,
-        transport: transport,
-        relationshipId: session.invite.sessionId,
-        senderRole: session.role.name,
-        relationshipKey: base64Decode(session.relationshipKey!),
-        sequence: counters.sent,
-      );
-      await _write(state.withCounters(transport, counters));
-      return wire;
-    },
-  );
+  Future<String> _seal(String text, EncryptedTransport transport) =>
+      _serial(() async {
+        final prepared = await _prepareFrame(
+          await _current(),
+          transport,
+          utf8.encode(text),
+        );
+        await _write(prepared.state);
+        return prepared.frame;
+      });
 
   Future<String?> openSms(String wire) => _open(wire, EncryptedTransport.sms);
   Future<String?> openBluetooth(String wire) =>
       _open(wire, EncryptedTransport.bluetooth);
-
   Future<String?> openWifiDirect(String wire) =>
       _open(wire, EncryptedTransport.wifiDirect);
 
   Future<String?> _open(String wire, EncryptedTransport transport) =>
       _serial(() async {
-        final frame = EncryptedTransportFrame.parse(wire, transport);
-        if (frame == null) return null;
-        final state = await _current();
-        final session = state.session;
-        if (session == null || !session.active) return null;
-        final accepted = state.countersFor(transport).accepting(frame.sequence);
-        if (accepted == null) return null;
-
-        final plaintext = await frame.open(
-          relationshipId: session.invite.sessionId,
-          senderRole: session.role.peer.name,
-          relationshipKey: base64Decode(session.relationshipKey!),
-        );
-        if (plaintext == null) return null;
-        await _write(state.withCounters(transport, accepted));
-        return plaintext;
+        final received = await _readFrame(wire, transport);
+        if (received == null) return null;
+        final String text;
+        try {
+          text = utf8.decode(received.bytes);
+        } on FormatException {
+          return null;
+        }
+        await _write(received.state);
+        return text;
       });
+
+  Future<List<ChatMessage>> loadChat() =>
+      _serial(() async => (await _current()).messages);
+
+  Future<({String id, String frame})> prepareChatMessage(
+    ChatTransport transport,
+    String text,
+  ) => _serial(() async {
+    final payload = ChatPayload(const Uuid().v4(), text);
+    final prepared = await _prepareFrame(
+      await _current(),
+      transport.encryption,
+      payload.encode(transport),
+    );
+    final updated = prepared.state;
+    await _write(
+      updated.withMessages([
+        ...updated.messages,
+        ChatMessage(
+          id: payload.id,
+          text: payload.text,
+          localTime: _clock().toLocal(),
+          state: ChatMessageState.unconfirmed,
+        ),
+      ]),
+    );
+    return (id: payload.id, frame: prepared.frame);
+  });
+
+  Future<void> confirmChatSubmission(String id) => _serial(() async {
+    final state = await _current();
+    if (state.session?.active != true) return;
+    final index = state.messages.indexWhere(
+      (message) =>
+          message.id == id && message.state == ChatMessageState.unconfirmed,
+    );
+    if (index < 0) return;
+    final messages = state.messages.toList();
+    messages[index] = messages[index].submitted();
+    await _write(state.withMessages(messages));
+  });
+
+  Future<bool> acceptChatMessage(ChatTransport transport, String wire) =>
+      _serial(() async {
+        final received = await _readFrame(wire, transport.encryption);
+        if (received == null) return false;
+        final payload = ChatPayload.decode(received.bytes);
+        if (payload == null) return false;
+        final updated = received.state;
+        if (updated.messages.any((message) => message.id == payload.id)) {
+          await _write(updated);
+          return false;
+        }
+        await _write(
+          updated.withMessages([
+            ...updated.messages,
+            ChatMessage(
+              id: payload.id,
+              text: payload.text,
+              localTime: _clock().toLocal(),
+              state: ChatMessageState.received,
+            ),
+          ]),
+        );
+        return true;
+      });
+
+  Future<({String frame, _Lifecycle state})> _prepareFrame(
+    _Lifecycle state,
+    EncryptedTransport transport,
+    List<int> bytes,
+  ) async {
+    final session = state.session;
+    if (session == null || !session.active) {
+      throw const TransportException('Vincula los móviles antes de enviar.');
+    }
+    final counters = state.countersFor(transport).reserve();
+    final frame = await EncryptedTransportFrame.seal(
+      plaintext: bytes,
+      transport: transport,
+      relationshipId: session.invite.sessionId,
+      senderRole: session.role.name,
+      relationshipKey: base64Decode(session.relationshipKey!),
+      sequence: counters.sent,
+    );
+    return (frame: frame, state: state.withCounters(transport, counters));
+  }
+
+  Future<({List<int> bytes, _Lifecycle state})?> _readFrame(
+    String wire,
+    EncryptedTransport transport,
+  ) async {
+    final frame = EncryptedTransportFrame.parse(wire, transport);
+    if (frame == null) return null;
+    final state = await _current();
+    final session = state.session;
+    if (session == null || !session.active) return null;
+    final accepted = state.countersFor(transport).accepting(frame.sequence);
+    if (accepted == null) return null;
+
+    final bytes = await frame.open(
+      relationshipId: session.invite.sessionId,
+      senderRole: session.role.peer.name,
+      relationshipKey: base64Decode(session.relationshipKey!),
+    );
+    if (bytes == null) return null;
+    return (bytes: bytes, state: state.withCounters(transport, accepted));
+  }
 
   Future<PairingView> unlink() => _serial(() async {
     final state = await _current();
@@ -242,6 +334,7 @@ class PairingRepository {
     final archive = ArchivedRelationship._(
       relationshipId: current.invite.sessionId,
       peerId: current.peer!.installationId,
+      messages: state.messages,
       endedAt: _now,
       noticeContext: local ? await current.response!.packet.digest() : null,
     );
@@ -524,6 +617,7 @@ class ArchivedRelationship {
     required this.peerId,
     required this._endedAt,
     required this._noticeContext,
+    required this.messages,
   });
 
   factory ArchivedRelationship._decode(Object? data) {
@@ -538,6 +632,9 @@ class ArchivedRelationship {
         peerId: peer,
         endedAt: ended,
         noticeContext: context,
+        messages: data.containsKey('chat')
+            ? ChatMessage.decodeHistory(data['chat'])
+            : const [],
       );
     }
     throw const FormatException('Invalid archived relationship');
@@ -547,6 +644,7 @@ class ArchivedRelationship {
   final String peerId;
   final int _endedAt;
   final String? _noticeContext;
+  final List<ChatMessage> messages;
 
   DateTime get endedAt => DateTime.fromMillisecondsSinceEpoch(_endedAt);
   bool get endedLocally => _noticeContext != null;
@@ -556,6 +654,8 @@ class ArchivedRelationship {
     'peerId': peerId,
     'endedAt': _endedAt,
     'noticeContext': _noticeContext,
+    if (messages.isNotEmpty)
+      'chat': messages.map((message) => message.encode()).toList(),
   };
 }
 
@@ -564,6 +664,7 @@ class _Lifecycle {
     this.session,
     this.archives = const [],
     this.counters = const {},
+    this.messages = const [],
   });
 
   factory _Lifecycle.decode(String stored) {
@@ -579,9 +680,12 @@ class _Lifecycle {
       return _Lifecycle(
         session: session == null ? null : _Session.decode(session),
         archives: List.unmodifiable(archives.map(ArchivedRelationship._decode)),
+        messages: (data as Map<String, dynamic>).containsKey('chat')
+            ? ChatMessage.decodeHistory(data['chat'])
+            : const [],
         counters: {
           for (final transport in EncryptedTransport.values)
-            if ((data as Map<String, dynamic>).containsKey(transport.name))
+            if (data.containsKey(transport.name))
               transport: TransportCounters.decode(data[transport.name]),
         },
       );
@@ -593,19 +697,22 @@ class _Lifecycle {
   final List<ArchivedRelationship> archives;
 
   final Map<EncryptedTransport, TransportCounters> counters;
+  final List<ChatMessage> messages;
 
   TransportCounters countersFor(EncryptedTransport transport) =>
       counters[transport] ?? TransportCounters.empty;
 
-  _Lifecycle withSession(_Session? session) => _Lifecycle(
-    session: session,
-    archives: archives,
-    counters:
+  _Lifecycle withSession(_Session? session) {
+    final sameActiveSession =
         session?.active == true &&
-            session?.invite.sessionId == this.session?.invite.sessionId
-        ? counters
-        : const {},
-  );
+        session?.invite.sessionId == this.session?.invite.sessionId;
+    return _Lifecycle(
+      session: session,
+      archives: archives,
+      counters: sameActiveSession ? counters : const {},
+      messages: sameActiveSession ? messages : const [],
+    );
+  }
 
   _Lifecycle withCounters(
     EncryptedTransport transport,
@@ -614,6 +721,14 @@ class _Lifecycle {
     session: session,
     archives: archives,
     counters: {...counters, transport: state},
+    messages: messages,
+  );
+
+  _Lifecycle withMessages(List<ChatMessage> messages) => _Lifecycle(
+    session: session,
+    archives: archives,
+    counters: counters,
+    messages: messages,
   );
 
   String encode() => jsonEncode({
@@ -622,6 +737,8 @@ class _Lifecycle {
     if (session?.active == true)
       for (final entry in counters.entries)
         entry.key.name: entry.value.toJson(),
+    if (session?.active == true && messages.isNotEmpty)
+      'chat': messages.map((message) => message.encode()).toList(),
     'archives': archives.map((archive) => archive._toJson()).toList(),
   });
 }

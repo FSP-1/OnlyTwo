@@ -21,6 +21,19 @@ enum EncryptedTransport {
     'onlytwo-encrypted-wifi-direct-v1',
     maxWifiDirectPlaintextBytes,
     1434,
+  ),
+  chatSms('OC5:', 'onlytwo-chat-sms-v1', maxSmsPlaintextBytes, 160),
+  chatBluetooth(
+    'OC6:',
+    'onlytwo-chat-bluetooth-v1',
+    maxBluetoothPlaintextBytes,
+    751,
+  ),
+  chatWifiDirect(
+    'OC7:',
+    'onlytwo-chat-wifi-direct-v1',
+    maxWifiDirectPlaintextBytes,
+    1434,
   );
 
   const EncryptedTransport(
@@ -83,14 +96,13 @@ class EncryptedTransportFrame {
   }
 
   static Future<String> seal({
-    required String text,
+    required List<int> plaintext,
     required EncryptedTransport transport,
     required String relationshipId,
     required String senderRole,
     required List<int> relationshipKey,
     required int sequence,
   }) async {
-    final plaintext = utf8.encode(text);
     if (plaintext.isEmpty || plaintext.length > transport.maxPlaintextBytes) {
       throw TransportException(
         'Escribe entre 1 y ${transport.maxPlaintextBytes} bytes de texto.',
@@ -115,7 +127,7 @@ class EncryptedTransportFrame {
     return '${transport.prefix}${frame._encode()}';
   }
 
-  Future<String?> open({
+  Future<List<int>?> open({
     required String relationshipId,
     required String senderRole,
     required List<int> relationshipKey,
@@ -131,7 +143,7 @@ class EncryptedTransportFrame {
       mac: Mac(Uint8List.sublistView(_bytes, tagStart)),
     );
     try {
-      final plaintext = await _cipher.decrypt(
+      return await _cipher.decrypt(
         box,
         secretKey: await _key(
           relationshipKey,
@@ -141,10 +153,7 @@ class EncryptedTransportFrame {
         ),
         aad: [...ascii.encode(_transport.prefix), ..._bytes.take(_headerBytes)],
       );
-      return utf8.decode(plaintext);
     } on SecretBoxAuthenticationError {
-      return null;
-    } on FormatException {
       return null;
     }
   }

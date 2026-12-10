@@ -4,19 +4,31 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/chat_history.dart';
+import '../chat/chat_message.dart';
+import '../chat/private_chat_controller.dart';
 import '../pairing/pairing_repository.dart';
 
 class BluetoothScreen extends StatefulWidget {
-  const BluetoothScreen({super.key, required this.repository});
+  const BluetoothScreen({
+    super.key,
+    required this.repository,
+    this.privateChat = false,
+  });
 
   final PairingRepository repository;
+  final bool privateChat;
 
   @override
   State<BluetoothScreen> createState() => _BluetoothScreenState();
 }
 
 class _BluetoothScreenState extends State<BluetoothScreen> {
-  late final _model = _BluetoothViewModel(widget.repository);
+  late final _chat = widget.privateChat
+      ? PrivateChatController(widget.repository, ChatTransport.bluetooth)
+      : null;
+  late final _model = _BluetoothViewModel(widget.repository, _chat);
+  int get _maxBytes => _chat?.maxTextBytes ?? maxBluetoothPlaintextBytes;
   final _message = TextEditingController();
 
   @override
@@ -28,6 +40,7 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
   @override
   void dispose() {
     _model.dispose();
+    _chat?.dispose();
     _message.dispose();
     super.dispose();
   }
@@ -38,7 +51,9 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Bluetooth')),
+    appBar: AppBar(
+      title: Text(widget.privateChat ? 'Chat · Bluetooth' : 'Bluetooth'),
+    ),
     body: SafeArea(
       child: ListenableBuilder(
         listenable: _model,
@@ -91,6 +106,10 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
               onChanged: _model.ready && !_model.busy ? _model.select : null,
             ),
             const SizedBox(height: 8),
+            if (_chat != null) ...[
+              ChatHistory.live(_chat),
+              const SizedBox(height: 8),
+            ],
             ValueListenableBuilder(
               valueListenable: _message,
               builder: (context, value, _) => TextField(
@@ -100,9 +119,9 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
                 enableSuggestions: false,
                 maxLines: 3,
                 decoration: InputDecoration(
-                  labelText: 'Texto de prueba',
+                  labelText: widget.privateChat ? 'Mensaje' : 'Texto de prueba',
                   helperText:
-                      '${utf8.encode(value.text).length}/$maxBluetoothPlaintextBytes bytes UTF-8',
+                      '${utf8.encode(value.text).length}/$_maxBytes bytes UTF-8',
                 ),
               ),
             ),
@@ -114,8 +133,10 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
             const SizedBox(height: 16),
             Semantics(liveRegion: true, child: Text(_model.status)),
             const SizedBox(height: 8),
-            const Text('Último texto autenticado'),
-            SelectableText(_model.received ?? '—'),
+            if (!widget.privateChat) ...[
+              const Text('Último texto autenticado'),
+              SelectableText(_model.received ?? '—'),
+            ],
           ],
         ),
       ),
@@ -135,13 +156,14 @@ class _BluetoothDevice {
 }
 
 class _BluetoothViewModel extends ChangeNotifier {
-  _BluetoothViewModel(this._repository) {
+  _BluetoothViewModel(this._repository, this._chat) {
     _channel.setMethodCallHandler(_handleEvent);
   }
 
   static const _channel = MethodChannel('onlytwo/bluetooth');
 
   final PairingRepository _repository;
+  final PrivateChatController? _chat;
   bool ready = false;
   bool busy = false;
   bool listening = false;
@@ -164,6 +186,11 @@ class _BluetoothViewModel extends ChangeNotifier {
     final wire = call.arguments;
     if (call.method != 'received' || wire is! String || !listening) return;
     try {
+      final chat = _chat;
+      if (chat != null) {
+        await chat.receive(wire);
+        return;
+      }
       final text = await _repository.openBluetooth(wire);
       if (!_disposed && listening && text != null) {
         received = text;
@@ -178,6 +205,7 @@ class _BluetoothViewModel extends ChangeNotifier {
   }
 
   Future<bool> initialize() => _perform('Comprobando el vínculo…', () async {
+    await _chat?.refresh();
     ready = (await _repository.load()).stage == PairingStage.active;
     return ready
         ? 'Listo para configurar Bluetooth.'
@@ -237,12 +265,20 @@ class _BluetoothViewModel extends ChangeNotifier {
     if (address == null) {
       throw const TransportException('Selecciona el móvil de destino.');
     }
-    final wire = await _repository.sealBluetooth(text);
-    if (_disposed) return '';
-    await _channel.invokeMethod<void>('send', {
-      'address': address,
-      'frame': wire,
-    });
+    Future<void> submit(String wire) async {
+      if (_disposed) throw const TransportException('La pantalla se cerró.');
+      await _channel.invokeMethod<void>('send', {
+        'address': address,
+        'frame': wire,
+      });
+    }
+
+    final chat = _chat;
+    if (chat == null) {
+      await submit(await _repository.sealBluetooth(text));
+    } else {
+      await chat.send(text, submit);
+    }
     return 'El otro socket recibió los bytes. Comprueba el texto en el otro móvil.';
   });
 

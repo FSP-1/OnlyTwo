@@ -1,0 +1,114 @@
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../bluetooth/bluetooth_screen.dart';
+import '../encrypted_sms/encrypted_sms_screen.dart';
+import '../pairing/pairing_repository.dart';
+import '../wifi_direct/wifi_direct_screen.dart';
+import 'chat_history.dart';
+import 'chat_message.dart';
+
+class PrivateChatScreen extends StatefulWidget {
+  const PrivateChatScreen({super.key, required this.repository});
+
+  final PairingRepository repository;
+
+  @override
+  State<PrivateChatScreen> createState() => _PrivateChatScreenState();
+}
+
+class _PrivateChatScreenState extends State<PrivateChatScreen> {
+  late Future<({bool active, List<ChatMessage> messages})> _chat = _load();
+
+  Future<({bool active, List<ChatMessage> messages})> _load() async {
+    final view = await widget.repository.load();
+    final messages = await widget.repository.loadChat();
+    return (active: view.stage == PairingStage.active, messages: messages);
+  }
+
+  Future<void> _open(Widget transport) async {
+    await Navigator.of(context)
+        .push(MaterialPageRoute<void>(builder: (_) => transport));
+    if (mounted) _reload();
+  }
+
+  void _reload() {
+    final next = _load();
+    setState(() {
+      _chat = next;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Chat privado')),
+    body: SafeArea(
+      child: FutureBuilder(
+        future: _chat,
+        builder: (context, snapshot) {
+          final chat = snapshot.data;
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (snapshot.connectionState == ConnectionState.waiting)
+                const LinearProgressIndicator()
+              else if (snapshot.hasError) ...[
+                const Text('No se pudo abrir la conversación.'),
+                OutlinedButton(
+                  onPressed: _reload,
+                  child: const Text('Reintentar'),
+                ),
+              ] else if (chat?.active != true)
+                const Text(
+                  'Vincula los móviles en OnlyTwo para iniciar el chat.',
+                )
+              else ...[
+                ChatHistory(messages: chat!.messages),
+                const SizedBox(height: 16),
+                Text(
+                  'Elegir transporte',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (kDebugMode)
+                      OutlinedButton(
+                        onPressed: () => _open(
+                          EncryptedSmsScreen(
+                            repository: widget.repository,
+                            privateChat: true,
+                          ),
+                        ),
+                        child: const Text('SMS'),
+                      ),
+                    OutlinedButton(
+                      onPressed: () => _open(
+                        BluetoothScreen(
+                          repository: widget.repository,
+                          privateChat: true,
+                        ),
+                      ),
+                      child: const Text('Bluetooth'),
+                    ),
+                    OutlinedButton(
+                      onPressed: () => _open(
+                        WifiDirectScreen(
+                          repository: widget.repository,
+                          privateChat: true,
+                        ),
+                      ),
+                      child: const Text('Wi-Fi Direct'),
+                    ),
+                  ],
+                ),
+              ],
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}

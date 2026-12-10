@@ -4,19 +4,31 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../chat/chat_history.dart';
+import '../chat/chat_message.dart';
+import '../chat/private_chat_controller.dart';
 import '../pairing/pairing_repository.dart';
 
 class WifiDirectScreen extends StatefulWidget {
-  const WifiDirectScreen({super.key, required this.repository});
+  const WifiDirectScreen({
+    super.key,
+    required this.repository,
+    this.privateChat = false,
+  });
 
   final PairingRepository repository;
+  final bool privateChat;
 
   @override
   State<WifiDirectScreen> createState() => _WifiDirectScreenState();
 }
 
 class _WifiDirectScreenState extends State<WifiDirectScreen> {
-  late final _model = _WifiDirectViewModel(widget.repository);
+  late final _chat = widget.privateChat
+      ? PrivateChatController(widget.repository, ChatTransport.wifiDirect)
+      : null;
+  late final _model = _WifiDirectViewModel(widget.repository, _chat);
+  int get _maxBytes => _chat?.maxTextBytes ?? maxWifiDirectPlaintextBytes;
   final _message = TextEditingController();
 
   @override
@@ -28,6 +40,7 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
   @override
   void dispose() {
     _model.dispose();
+    _chat?.dispose();
     _message.dispose();
     super.dispose();
   }
@@ -38,7 +51,9 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Wi-Fi Direct')),
+    appBar: AppBar(
+      title: Text(widget.privateChat ? 'Chat · Wi-Fi Direct' : 'Wi-Fi Direct'),
+    ),
     body: SafeArea(
       child: ListenableBuilder(
         listenable: _model,
@@ -104,6 +119,10 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
                   child: const Text('Conectar al grupo'),
                 ),
               ],
+              if (_chat != null) ...[
+                const SizedBox(height: 16),
+                ChatHistory.live(_chat),
+              ],
               if (_model.phase == _Phase.ready) ...[
                 const SizedBox(height: 16),
                 ValueListenableBuilder(
@@ -115,9 +134,11 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
                     enableSuggestions: false,
                     maxLines: 3,
                     decoration: InputDecoration(
-                      labelText: 'Texto de prueba',
+                      labelText: widget.privateChat
+                          ? 'Mensaje'
+                          : 'Texto de prueba',
                       helperText:
-                          '${utf8.encode(value.text).length}/$maxWifiDirectPlaintextBytes bytes UTF-8',
+                          '${utf8.encode(value.text).length}/$_maxBytes bytes UTF-8',
                     ),
                   ),
                 ),
@@ -130,8 +151,10 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
               const SizedBox(height: 16),
               Semantics(liveRegion: true, child: Text(_model.status)),
               const SizedBox(height: 8),
-              const Text('Último texto autenticado'),
-              SelectableText(_model.received ?? '—'),
+              if (!widget.privateChat) ...[
+                const Text('Último texto autenticado'),
+                SelectableText(_model.received ?? '—'),
+              ],
             ],
           );
         },
@@ -154,13 +177,14 @@ class _Peer {
 }
 
 class _WifiDirectViewModel extends ChangeNotifier {
-  _WifiDirectViewModel(this._repository) {
+  _WifiDirectViewModel(this._repository, this._chat) {
     _channel.setMethodCallHandler(_handleEvent);
   }
 
   static const _channel = MethodChannel('onlytwo/wifi_direct');
 
   final PairingRepository _repository;
+  final PrivateChatController? _chat;
   _Phase phase = _Phase.idle;
   bool linked = false;
   bool busy = false;
@@ -197,6 +221,11 @@ class _WifiDirectViewModel extends ChangeNotifier {
         when call.method == 'received' && phase == _Phase.ready) {
       final epoch = _connectionEpoch;
       try {
+        final chat = _chat;
+        if (chat != null) {
+          await chat.receive(wire);
+          return;
+        }
         final text = await _repository.openWifiDirect(wire);
         if (!_disposed &&
             phase == _Phase.ready &&
@@ -215,6 +244,7 @@ class _WifiDirectViewModel extends ChangeNotifier {
   }
 
   Future<bool> initialize() => _perform('Comprobando el vínculo…', () async {
+    await _chat?.refresh();
     linked = (await _repository.load()).stage == PairingStage.active;
     return linked
         ? 'Listo para configurar Wi-Fi Direct.'
@@ -266,11 +296,19 @@ class _WifiDirectViewModel extends ChangeNotifier {
     String text,
   ) => _perform('Preparando el mensaje cifrado…', () async {
     final epoch = _connectionEpoch;
-    final wire = await _repository.sealWifiDirect(text);
-    if (_disposed || phase != _Phase.ready || epoch != _connectionEpoch) {
-      throw const TransportException('La conexión cambió antes de enviar.');
+    Future<void> submit(String wire) async {
+      if (_disposed || phase != _Phase.ready || epoch != _connectionEpoch) {
+        throw const TransportException('La conexión cambió antes de enviar.');
+      }
+      await _channel.invokeMethod<void>('send', wire);
     }
-    await _channel.invokeMethod<void>('send', wire);
+
+    final chat = _chat;
+    if (chat == null) {
+      await submit(await _repository.sealWifiDirect(text));
+    } else {
+      await chat.send(text, submit);
+    }
     return 'OnlyTwo escribió el mensaje en la conexión. Comprueba el texto en el otro móvil.';
   });
 

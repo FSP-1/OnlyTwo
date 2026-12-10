@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../bluetooth/bluetooth_screen.dart';
+import '../chat/private_chat_screen.dart';
 import '../encrypted_sms/encrypted_sms_screen.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/pairing_screen.dart';
@@ -140,6 +141,15 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
                 const Text('Identificador de instalación'),
                 const SizedBox(height: 8),
                 SelectableText(profile.installationId),
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PrivateChatScreen(repository: _pairing),
+                    ),
+                  ),
+                  child: const Text('Chat privado'),
+                ),
                 const SizedBox(height: 16),
                 OutlinedButton(
                   onPressed: () => Navigator.of(context).push(
