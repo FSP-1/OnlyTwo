@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../encrypted_sms/encrypted_sms_screen.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/pairing_screen.dart';
 import '../sms_probe/sms_probe_screen.dart';
@@ -50,6 +51,16 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
     appBar: AppBar(
       title: const Text('Mi perfil'),
       actions: [
+        if (kDebugMode)
+          IconButton(
+            tooltip: 'SMS cifrado',
+            icon: const Icon(Icons.lock_outline),
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => EncryptedSmsScreen(repository: _pairing),
+              ),
+            ),
+          ),
         if (kDebugMode)
           IconButton(
             tooltip: 'Prueba SMS',

@@ -18,15 +18,17 @@ import io.flutter.plugin.common.BinaryMessenger
 import io.flutter.plugin.common.MethodChannel
 import java.util.UUID
 
-internal class SmsProbe(private val activity: Activity, messenger: BinaryMessenger) {
-    private val channel = MethodChannel(messenger, "onlytwo/sms_probe")
+internal class SmsBridge(private val activity: Activity, messenger: BinaryMessenger) {
+    private val probeChannel = MethodChannel(messenger, "onlytwo/sms_probe")
+    private val encryptedChannel = MethodChannel(messenger, "onlytwo/encrypted_sms")
     private val handler = Handler(Looper.getMainLooper())
     private val sentAction = "${activity.packageName}.SMS_PROBE_SENT"
     private val permissions = arrayOf(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS)
     private var permissionResult: MethodChannel.Result? = null
     private var sendResult: MethodChannel.Result? = null
     private var sentIntent: PendingIntent? = null
-    private var sendingCode: String? = null
+    private var sendingId: String? = null
+    private var probeCode: String? = null
     private val sendTimeout = Runnable {
         finishSend(error = "Android no confirmó el envío. Comprueba el otro móvil antes de reintentar.")
     }
@@ -36,17 +38,21 @@ internal class SmsProbe(private val activity: Activity, messenger: BinaryMesseng
             if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
             val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent)
             val body = parts.singleOrNull()?.messageBody ?: return
-            val code = probePattern.matchEntire(body)?.groupValues?.get(1) ?: return
-            channel.invokeMethod("received", code)
+            val code = probePattern.matchEntire(body)?.groupValues?.get(1)
+            if (code != null) {
+                probeChannel.invokeMethod("received", code)
+            } else if (encryptedPattern.matches(body)) {
+                encryptedChannel.invokeMethod("received", body)
+            }
         }
     }
 
     private val outgoing = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
-            val code = sendingCode ?: return
-            if (intent.action != sentAction || intent.dataString != "onlytwo:$code") return
+            val id = sendingId ?: return
+            if (intent.action != sentAction || intent.dataString != "onlytwo:$id") return
             if (resultCode == Activity.RESULT_OK) {
-                finishSend(code = code)
+                finishSend()
             } else {
                 finishSend(error = "Android rechazó el envío (código $resultCode). Comprueba la cobertura y la SIM.")
             }
@@ -63,13 +69,33 @@ internal class SmsProbe(private val activity: Activity, messenger: BinaryMesseng
             activity.registerReceiver(incoming, receiveFilter, Manifest.permission.BROADCAST_SMS, null)
             activity.registerReceiver(outgoing, sentFilter)
         }
-        channel.setMethodCallHandler { call, result ->
+        probeChannel.setMethodCallHandler { call, result ->
             when (call.method) {
                 "enable" -> requestPermissions(result)
-                "send" -> send(call.arguments as? String, result)
+                "send" -> {
+                    val code = UUID.randomUUID().toString().take(8).uppercase()
+                    send(call.arguments as? String, "ONLYTWO-PROBE:$code", result, code)
+                }
                 else -> result.notImplemented()
             }
         }
+        encryptedChannel.setMethodCallHandler { call, result ->
+            when (call.method) {
+                "enable" -> requestPermissions(result)
+                "send" -> handleEncryptedSend(call.arguments, result)
+                else -> result.notImplemented()
+            }
+        }
+    }
+
+    private fun handleEncryptedSend(arguments: Any?, result: MethodChannel.Result) {
+        val fields = arguments as? Map<*, *>
+        val body = fields?.get("frame") as? String
+        if (body == null || !encryptedPattern.matches(body)) {
+            result.error("frame", "El sobre cifrado no es válido.", null)
+            return
+        }
+        send(fields["destination"] as? String, body, result)
     }
 
     private fun hasPermissions() = permissions.all {
@@ -98,7 +124,12 @@ internal class SmsProbe(private val activity: Activity, messenger: BinaryMesseng
     }
 
     @Suppress("DEPRECATION")
-    private fun send(destination: String?, result: MethodChannel.Result) {
+    private fun send(
+        destination: String?,
+        body: String,
+        result: MethodChannel.Result,
+        code: String? = null
+    ) {
         if (destination == null || !destinationPattern.matches(destination)) {
             result.error("destination", "Introduce un número con prefijo internacional.", null)
             return
@@ -118,12 +149,13 @@ internal class SmsProbe(private val activity: Activity, messenger: BinaryMesseng
             return
         }
 
-        val code = UUID.randomUUID().toString().take(8).uppercase()
+        val id = UUID.randomUUID().toString()
         val intent = Intent(sentAction)
             .setPackage(activity.packageName)
-            .setData(android.net.Uri.parse("onlytwo:$code"))
+            .setData(android.net.Uri.parse("onlytwo:$id"))
         val callback = PendingIntent.getBroadcast(activity, 0, intent, PendingIntent.FLAG_IMMUTABLE)
-        sendingCode = code
+        sendingId = id
+        probeCode = code
         sentIntent = callback
         sendResult = result
         handler.postDelayed(sendTimeout, 30_000)
@@ -134,24 +166,31 @@ internal class SmsProbe(private val activity: Activity, messenger: BinaryMesseng
             } else {
                 SmsManager.getSmsManagerForSubscriptionId(subscription)
             }
-            manager.sendTextMessage(destination, null, "ONLYTWO-PROBE:$code", callback, null)
+            if (manager.divideMessage(body).size != 1) {
+                finishSend(error = "Este móvil necesita más de un segmento para el mensaje.")
+                return
+            }
+            manager.sendTextMessage(destination, null, body, callback, null)
         } catch (_: RuntimeException) {
             finishSend(error = "Android no pudo enviar el SMS. Comprueba los permisos, la SIM y la cobertura.")
         }
     }
 
-    private fun finishSend(code: String? = null, error: String? = null) {
+    private fun finishSend(error: String? = null) {
         handler.removeCallbacks(sendTimeout)
         sentIntent?.cancel()
         sentIntent = null
-        sendingCode = null
+        sendingId = null
+        val code = probeCode
+        probeCode = null
         val result = sendResult
         sendResult = null
         if (error == null) result?.success(code) else result?.error("send", error, null)
     }
 
     fun close() {
-        channel.setMethodCallHandler(null)
+        probeChannel.setMethodCallHandler(null)
+        encryptedChannel.setMethodCallHandler(null)
         permissionResult?.error("closed", "La pantalla de prueba se cerró.", null)
         permissionResult = null
         finishSend(error = "La pantalla de prueba se cerró.")
@@ -162,6 +201,7 @@ internal class SmsProbe(private val activity: Activity, messenger: BinaryMesseng
     companion object {
         const val PERMISSION_REQUEST = 101
         private val destinationPattern = Regex("""\+[1-9][0-9]{6,14}""")
+        private val encryptedPattern = Regex("OT5:[A-Za-z0-9_-]{66,156}")
         private val probePattern = Regex("ONLYTWO-PROBE:([0-9A-F]{8})")
     }
 }
