@@ -6,6 +6,7 @@ import 'package:cryptography/cryptography.dart';
 
 const maxSmsPlaintextBytes = 69;
 const maxBluetoothPlaintextBytes = 512;
+const maxWifiDirectPlaintextBytes = 1024;
 
 enum EncryptedTransport {
   sms('OT5:', 'onlytwo-encrypted-sms-v1', maxSmsPlaintextBytes, 160),
@@ -14,6 +15,12 @@ enum EncryptedTransport {
     'onlytwo-encrypted-bluetooth-v1',
     maxBluetoothPlaintextBytes,
     751,
+  ),
+  wifiDirect(
+    'OT7:',
+    'onlytwo-encrypted-wifi-direct-v1',
+    maxWifiDirectPlaintextBytes,
+    1434,
   );
 
   const EncryptedTransport(

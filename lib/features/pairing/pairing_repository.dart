@@ -10,7 +10,11 @@ import '../identity/local_identity_repository.dart';
 import 'pairing_protocol.dart';
 
 export '../../core/communication/encrypted_transport_frame.dart'
-    show TransportException, maxSmsPlaintextBytes, maxBluetoothPlaintextBytes;
+    show
+        TransportException,
+        maxSmsPlaintextBytes,
+        maxBluetoothPlaintextBytes,
+        maxWifiDirectPlaintextBytes;
 export 'pairing_protocol.dart' show PairingException, maxPairingCodeLength;
 
 enum PairingStage {
@@ -134,6 +138,9 @@ class PairingRepository {
   Future<String> sealBluetooth(String text) =>
       _seal(text, EncryptedTransport.bluetooth);
 
+  Future<String> sealWifiDirect(String text) =>
+      _seal(text, EncryptedTransport.wifiDirect);
+
   Future<String> _seal(String text, EncryptedTransport transport) => _serial(
     () async {
       final state = await _current();
@@ -158,6 +165,9 @@ class PairingRepository {
   Future<String?> openSms(String wire) => _open(wire, EncryptedTransport.sms);
   Future<String?> openBluetooth(String wire) =>
       _open(wire, EncryptedTransport.bluetooth);
+
+  Future<String?> openWifiDirect(String wire) =>
+      _open(wire, EncryptedTransport.wifiDirect);
 
   Future<String?> _open(String wire, EncryptedTransport transport) =>
       _serial(() async {

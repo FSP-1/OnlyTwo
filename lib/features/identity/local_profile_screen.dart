@@ -6,6 +6,7 @@ import '../encrypted_sms/encrypted_sms_screen.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/pairing_screen.dart';
 import '../sms_probe/sms_probe_screen.dart';
+import '../wifi_direct/wifi_direct_screen.dart';
 import 'local_identity_repository.dart';
 
 class LocalProfileScreen extends StatefulWidget {
@@ -52,6 +53,15 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
     appBar: AppBar(
       title: const Text('Mi perfil'),
       actions: [
+        IconButton(
+          tooltip: 'Wi-Fi Direct',
+          icon: const Icon(Icons.wifi),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => WifiDirectScreen(repository: _pairing),
+            ),
+          ),
+        ),
         IconButton(
           tooltip: 'Bluetooth',
           icon: const Icon(Icons.bluetooth),

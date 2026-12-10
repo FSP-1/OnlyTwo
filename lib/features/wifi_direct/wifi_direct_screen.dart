@@ -1,0 +1,323 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../pairing/pairing_repository.dart';
+
+class WifiDirectScreen extends StatefulWidget {
+  const WifiDirectScreen({super.key, required this.repository});
+
+  final PairingRepository repository;
+
+  @override
+  State<WifiDirectScreen> createState() => _WifiDirectScreenState();
+}
+
+class _WifiDirectScreenState extends State<WifiDirectScreen> {
+  late final _model = _WifiDirectViewModel(widget.repository);
+  final _message = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _model.initialize();
+  }
+
+  @override
+  void dispose() {
+    _model.dispose();
+    _message.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    if (await _model.send(_message.text) && mounted) _message.clear();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Wi-Fi Direct')),
+    body: SafeArea(
+      child: ListenableBuilder(
+        listenable: _model,
+        builder: (context, _) {
+          final canSetUp =
+              _model.linked &&
+              !_model.busy &&
+              (_model.phase == _Phase.idle ||
+                  _model.phase == _Phase.discovering);
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              const Text(
+                'Activa el Wi-Fi. Un móvil crea el grupo y el otro lo busca '
+                'y se conecta. Mantén esta pantalla abierta en ambos.',
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  OutlinedButton(
+                    onPressed: _model.busy ? null : _model.settings,
+                    child: const Text('Ajustes Wi-Fi'),
+                  ),
+                  OutlinedButton(
+                    onPressed: canSetUp ? _model.host : null,
+                    child: const Text('Crear grupo'),
+                  ),
+                  OutlinedButton(
+                    onPressed: canSetUp ? _model.discover : null,
+                    child: const Text('Buscar móviles'),
+                  ),
+                  if (_model.phase != _Phase.idle)
+                    OutlinedButton(
+                      onPressed: _model.busy ? null : _model.disconnect,
+                      child: const Text('Desconectar'),
+                    ),
+                ],
+              ),
+              if (_model.phase == _Phase.discovering) ...[
+                const SizedBox(height: 16),
+                DropdownButton<String>(
+                  isExpanded: true,
+                  hint: const Text('Móvil cercano'),
+                  value: _model.selected,
+                  items: [
+                    for (final peer in _model.peers)
+                      DropdownMenuItem(
+                        value: peer.address,
+                        child: Text(
+                          peer.label,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                  ],
+                  onChanged: _model.busy ? null : _model.select,
+                ),
+                FilledButton(
+                  onPressed: !_model.busy && _model.selected != null
+                      ? _model.connect
+                      : null,
+                  child: const Text('Conectar al grupo'),
+                ),
+              ],
+              if (_model.phase == _Phase.ready) ...[
+                const SizedBox(height: 16),
+                ValueListenableBuilder(
+                  valueListenable: _message,
+                  builder: (context, value, _) => TextField(
+                    controller: _message,
+                    enabled: !_model.busy,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    maxLines: 3,
+                    decoration: InputDecoration(
+                      labelText: 'Texto de prueba',
+                      helperText:
+                          '${utf8.encode(value.text).length}/$maxWifiDirectPlaintextBytes bytes UTF-8',
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  onPressed: _model.busy ? null : _send,
+                  child: const Text('Enviar por Wi-Fi Direct'),
+                ),
+              ],
+              const SizedBox(height: 16),
+              Semantics(liveRegion: true, child: Text(_model.status)),
+              const SizedBox(height: 8),
+              const Text('Último texto autenticado'),
+              SelectableText(_model.received ?? '—'),
+            ],
+          );
+        },
+      ),
+    ),
+  );
+}
+
+enum _Phase { idle, discovering, connecting, ready }
+
+class _Peer {
+  const _Peer(this.address, this.name);
+
+  final String address;
+  final String name;
+
+  String get label => address.length > 5
+      ? '$name · ${address.substring(address.length - 5)}'
+      : name;
+}
+
+class _WifiDirectViewModel extends ChangeNotifier {
+  _WifiDirectViewModel(this._repository) {
+    _channel.setMethodCallHandler(_handleEvent);
+  }
+
+  static const _channel = MethodChannel('onlytwo/wifi_direct');
+
+  final PairingRepository _repository;
+  _Phase phase = _Phase.idle;
+  bool linked = false;
+  bool busy = false;
+  bool _disposed = false;
+  int _connectionEpoch = 0;
+  List<_Peer> peers = const [];
+  String? selected;
+  String? received;
+  String status = 'Comprobando el vínculo…';
+
+  Future<void> _handleEvent(MethodCall call) async {
+    if (_disposed) return;
+    if (call.arguments case {'phase': String name, 'status': String message}
+        when call.method == 'state') {
+      final next = _Phase.values
+          .where((value) => value.name == name)
+          .firstOrNull;
+      if (next != null) {
+        if (next == _Phase.idle) _resetConnection();
+        phase = next;
+        status = message;
+        notifyListeners();
+      }
+    } else if (call.arguments case List<Object?> items
+        when call.method == 'peers') {
+      peers = [
+        for (final item in items)
+          if (item case {'address': String address, 'name': String name})
+            _Peer(address, name),
+      ]..sort((a, b) => a.label.compareTo(b.label));
+      if (!peers.any((peer) => peer.address == selected)) selected = null;
+      notifyListeners();
+    } else if (call.arguments case String wire
+        when call.method == 'received' && phase == _Phase.ready) {
+      final epoch = _connectionEpoch;
+      try {
+        final text = await _repository.openWifiDirect(wire);
+        if (!_disposed &&
+            phase == _Phase.ready &&
+            _connectionEpoch == epoch &&
+            text != null) {
+          received = text;
+          notifyListeners();
+        }
+      } catch (_) {
+        if (!_disposed && _connectionEpoch == epoch) {
+          status = 'No se pudo verificar el mensaje recibido.';
+          notifyListeners();
+        }
+      }
+    }
+  }
+
+  Future<bool> initialize() => _perform('Comprobando el vínculo…', () async {
+    linked = (await _repository.load()).stage == PairingStage.active;
+    return linked
+        ? 'Listo para configurar Wi-Fi Direct.'
+        : 'Vincula los móviles en OnlyTwo antes de probar.';
+  });
+
+  Future<bool> settings() => _perform('Abriendo Ajustes…', () async {
+    await _channel.invokeMethod<void>('settings');
+    return 'Activa el Wi-Fi y vuelve a OnlyTwo.';
+  });
+
+  Future<bool> host() => _configure('host', 'Creando grupo…');
+  Future<bool> discover() => _configure('discover', 'Iniciando búsqueda…');
+
+  Future<bool> connect() {
+    final address = selected;
+    if (address == null) return Future.value(false);
+    return _configure('connect', 'Conectando al grupo…', address);
+  }
+
+  Future<bool> _configure(String method, String pending, [String? address]) =>
+      _perform(pending, () async {
+        await _channel.invokeMethod<void>('permission');
+        if (_disposed) return null;
+        await _channel.invokeMethod<void>(method, address);
+        return null;
+      });
+
+  void select(String? address) {
+    selected = address;
+    notifyListeners();
+  }
+
+  Future<bool> disconnect() => _perform('Desconectando…', () async {
+    await _channel.invokeMethod<void>('stop');
+    _resetConnection();
+    return 'Wi-Fi Direct desconectado.';
+  });
+
+  void _resetConnection() {
+    _connectionEpoch++;
+    phase = _Phase.idle;
+    peers = const [];
+    selected = null;
+    received = null;
+  }
+
+  Future<bool> send(
+    String text,
+  ) => _perform('Preparando el mensaje cifrado…', () async {
+    final epoch = _connectionEpoch;
+    final wire = await _repository.sealWifiDirect(text);
+    if (_disposed || phase != _Phase.ready || epoch != _connectionEpoch) {
+      throw const TransportException('La conexión cambió antes de enviar.');
+    }
+    await _channel.invokeMethod<void>('send', wire);
+    return 'OnlyTwo escribió el mensaje en la conexión. Comprueba el texto en el otro móvil.';
+  });
+
+  Future<bool> _perform(
+    String pending,
+    Future<String?> Function() action,
+  ) async {
+    if (busy) return false;
+    busy = true;
+    status = pending;
+    notifyListeners();
+    try {
+      final message = await action();
+      if (message != null) status = message;
+      return true;
+    } on TransportException catch (error) {
+      status = error.message;
+    } on PlatformException catch (error) {
+      status =
+          error.message ??
+          'Android no pudo completar la operación Wi-Fi Direct.';
+    } on MissingPluginException {
+      status = 'La prueba de Wi-Fi Direct requiere Android.';
+    } catch (_) {
+      status = 'No se pudo acceder al transporte Wi-Fi Direct.';
+    } finally {
+      busy = false;
+      if (!_disposed) notifyListeners();
+    }
+    return false;
+  }
+
+  Future<void> _stopNative() async {
+    try {
+      await _channel.invokeMethod<void>('stop');
+    } on PlatformException {
+      // The activity also closes the native connection when it stops.
+    } on MissingPluginException {
+      // Non-Android targets do not open Wi-Fi Direct connections.
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    _channel.setMethodCallHandler(null);
+    unawaited(_stopNative());
+    super.dispose();
+  }
+}
