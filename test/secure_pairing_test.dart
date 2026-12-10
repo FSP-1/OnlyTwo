@@ -58,10 +58,16 @@ void main() {
       final bStored = jsonDecode(
         (await const FlutterSecureStorage().read(key: 'pairing.b'))!,
       ) as Map;
-      expect(aStored['relationshipKey'], bStored['relationshipKey']);
-      expect(base64Decode(aStored['relationshipKey'] as String), hasLength(32));
-      expect(aStored['ephemeralSeed'], isNull);
-      expect(bStored['ephemeralSeed'], isNull);
+      expect(
+        aStored['session']['relationshipKey'],
+        bStored['session']['relationshipKey'],
+      );
+      expect(
+        base64Decode(aStored['session']['relationshipKey'] as String),
+        hasLength(32),
+      );
+      expect(aStored['session']['ephemeralSeed'], isNull);
+      expect(bStored['session']['ephemeralSeed'], isNull);
       expect((await peer('b').load()).outgoing, proofB.outgoing);
       await expectLater(peer('a').begin(), throwsA(isA<PairingException>()));
       await expectLater(

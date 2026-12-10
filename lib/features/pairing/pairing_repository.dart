@@ -25,6 +25,7 @@ class PairingView {
     this.verificationCode,
     this.peerId,
     this.response,
+    this.archives = const [],
   });
 
   final PairingStage stage;
@@ -32,6 +33,7 @@ class PairingView {
   final String? verificationCode;
   final String? peerId;
   final String? response;
+  final List<ArchivedRelationship> archives;
 }
 
 class PairingRepository {
@@ -60,12 +62,11 @@ class PairingRepository {
     return result;
   }
 
-  Future<PairingView> load() => _serial(() async {
-    return _view(await _current());
-  });
+  Future<PairingView> load() => _serial(() async => _view(await _current()));
 
   Future<PairingView> begin() => _serial(() async {
-    if (await _current() != null) {
+    final state = await _current();
+    if (state.session != null) {
       throw const PairingException('Ya hay una vinculación en curso o activa.');
     }
     final seed = _newSeed();
@@ -76,35 +77,39 @@ class PairingRepository {
       seed: seed,
     );
     return _save(
-      _Session(invite: invite, role: PairingRole.inviter, seed: seed),
+      state.withSession(
+        _Session(invite: invite, role: PairingRole.inviter, seed: seed),
+      ),
     );
   });
 
   Future<PairingView> receive(String input) => _serial(() async {
     final packet = PairingPacket.parse(input);
-    final current = await _current();
+    final state = await _current();
+    final current = state.session;
+    if (packet.kind == 'revoke') return _receiveRevocation(state, packet);
     if (current?.active ?? false) {
       throw const PairingException('Esta instalación ya está vinculada.');
     }
-    switch (packet.kind) {
-      case 'invite' when current == null:
-        return _acceptInvite(packet);
-      case 'response'
+    final updated = switch (packet.kind) {
+      'invite' when current == null => await _acceptInvite(state, packet),
+      'response'
           when current != null &&
               current.role == PairingRole.inviter &&
-              current.response == null:
-        return _acceptResponse(current, packet);
-      case 'confirm' when current != null && current.proof != null:
-        return _activate(current, packet);
-      default:
-        throw const PairingException(
-          'El código no corresponde al paso actual.',
-        );
-    }
+              current.response == null =>
+        await _acceptResponse(current, packet),
+      'confirm' when current != null && current.proof != null =>
+        await _activate(current, packet),
+      _ => throw const PairingException(
+        'El código no corresponde al paso actual.',
+      ),
+    };
+    return _save(state.withSession(updated));
   });
 
   Future<PairingView> approve() => _serial(() async {
-    final current = await _current();
+    final state = await _current();
+    final current = state.session;
     if (current == null ||
         current.active ||
         current.response == null ||
@@ -119,11 +124,79 @@ class PairingRepository {
       current.role,
       _identity,
     );
-    return _save(current.withProof(proof));
+    return _save(state.withSession(current.withProof(proof)));
   });
 
-  Future<PairingView> _acceptInvite(PairingPacket packet) async {
+  Future<PairingView> unlink() => _serial(() async {
+    final state = await _current();
+    final current = state.session;
+    if (current == null || !current.active) {
+      throw const PairingException('No hay un vínculo activo.');
+    }
+    return _archive(state, current, local: true);
+  });
+
+  Future<String> revocationNotice(String relationshipId) => _serial(() async {
+    final state = await _current();
+    for (final archive in state.archives) {
+      if (archive.relationshipId == relationshipId && archive.endedLocally) {
+        final notice = await PairingPacket.sign([
+          'revoke',
+          archive.relationshipId,
+          archive.peerId,
+          archive._noticeContext!,
+        ], _identity);
+        return notice.token;
+      }
+    }
+    throw const PairingException('No hay un aviso local para esta relación.');
+  });
+
+  Future<PairingView> _receiveRevocation(
+    _Lifecycle state,
+    PairingPacket packet,
+  ) async {
+    final current = state.session;
+    if (packet.body
+        case [_, 'revoke', String id, String recipient, String context]
+        when current != null &&
+            current.proof != null &&
+            id == current.invite.sessionId &&
+            recipient == current.self.installationId) {
+      final expected = await current.response!.packet.digest();
+      if (context == expected &&
+          await packet.verifies(current.peer!.signingKey)) {
+        return _archive(state, current, local: false);
+      }
+    }
+    throw const PairingException('El aviso no corresponde a esta relación.');
+  }
+
+  Future<PairingView> _archive(
+    _Lifecycle state,
+    _Session current, {
+    required bool local,
+  }) async {
+    final archive = ArchivedRelationship._(
+      relationshipId: current.invite.sessionId,
+      peerId: current.peer!.installationId,
+      endedAt: _now,
+      noticeContext: local ? await current.response!.packet.digest() : null,
+    );
+    final updated = _Lifecycle(
+      archives: List.unmodifiable([archive, ...state.archives]),
+    );
+    await _write(updated);
+    return _view(updated);
+  }
+
+  Future<_Session> _acceptInvite(_Lifecycle state, PairingPacket packet) async {
     final invite = PairingOffer(packet, PairingRole.inviter);
+    if (state.archives.any(
+      (archive) => archive.relationshipId == invite.sessionId,
+    )) {
+      throw const PairingException('Esta relación ya está archivada.');
+    }
     _checkExpiry(invite);
     final self = await _identity.load();
     if (invite.installationId == self.installationId ||
@@ -141,17 +214,15 @@ class PairingRepository {
       seed: seed,
       inviteHash: await invite.packet.digest(),
     );
-    return _save(
-      _Session(
-        invite: invite,
-        response: response,
-        role: PairingRole.responder,
-        seed: seed,
-      ),
+    return _Session(
+      invite: invite,
+      response: response,
+      role: PairingRole.responder,
+      seed: seed,
     );
   }
 
-  Future<PairingView> _acceptResponse(
+  Future<_Session> _acceptResponse(
     _Session current,
     PairingPacket packet,
   ) async {
@@ -167,17 +238,15 @@ class PairingRepository {
       );
     }
     await response.verify();
-    return _save(
-      _Session(
-        invite: invite,
-        response: response,
-        role: current.role,
-        seed: current.seed,
-      ),
+    return _Session(
+      invite: invite,
+      response: response,
+      role: current.role,
+      seed: current.seed,
     );
   }
 
-  Future<PairingView> _activate(
+  Future<_Session> _activate(
     _Session current,
     PairingPacket confirmation,
   ) async {
@@ -187,14 +256,12 @@ class PairingRepository {
       current.peer!,
       current.role.peer,
     );
-    return _save(
-      _Session(
-        invite: current.invite,
-        response: current.response,
-        role: current.role,
-        proof: current.proof,
-        relationshipKey: await secrets.relationshipKey(),
-      ),
+    return _Session(
+      invite: current.invite,
+      response: current.response,
+      role: current.role,
+      proof: current.proof,
+      relationshipKey: await secrets.relationshipKey(),
     );
   }
 
@@ -235,30 +302,43 @@ class PairingRepository {
     }
   }
 
-  Future<_Session?> _current() async {
+  Future<_Lifecycle> _current() async {
     final stored = await _storage.read(key: _storageKey);
-    if (stored == null) return null;
-    final session = _Session.decode(stored);
-    if (!session.active && session.invite.expiresAt <= _now) {
-      await _storage.delete(key: _storageKey);
-      return null;
+    if (stored == null) return const _Lifecycle();
+    final state = _Lifecycle.decode(stored);
+    final session = state.session;
+    if (session != null &&
+        !session.active &&
+        session.invite.expiresAt <= _now) {
+      final expired = state.withSession(null);
+      await _write(expired);
+      return expired;
     }
-    return session;
+    return state;
   }
 
-  Future<PairingView> _save(_Session session) async {
-    final view = await _view(session);
-    _checkExpiry(session.invite);
-    await _storage.write(key: _storageKey, value: session.encode());
+  Future<void> _write(_Lifecycle state) =>
+      _storage.write(key: _storageKey, value: state.encode());
+
+  Future<PairingView> _save(_Lifecycle state) async {
+    final view = await _view(state);
+    _checkExpiry(state.session!.invite);
+    await _write(state);
     return view;
   }
 
-  Future<PairingView> _view(_Session? session) async {
-    if (session == null) return const PairingView(PairingStage.idle);
+  Future<PairingView> _view(_Lifecycle state) async {
+    final session = state.session;
+    final archives = state.archives;
+    if (session == null) {
+      return PairingView(PairingStage.idle, archives: archives);
+    }
+
     final peerId = session.peer?.installationId;
     if (session.active) {
       return PairingView(
         PairingStage.active,
+        archives: archives,
         outgoing: session.proof!.token,
         peerId: peerId,
       );
@@ -269,6 +349,7 @@ class PairingRepository {
     if (session.response == null) {
       return PairingView(
         PairingStage.waitingForResponse,
+        archives: archives,
         outgoing: session.invite.packet.token,
       );
     }
@@ -276,6 +357,7 @@ class PairingRepository {
     if (session.proof != null) {
       return PairingView(
         PairingStage.awaitingConfirmation,
+        archives: archives,
         outgoing: session.proof!.token,
         verificationCode: verification,
         peerId: peerId,
@@ -284,6 +366,7 @@ class PairingRepository {
     }
     return PairingView(
       PairingStage.verify,
+      archives: archives,
       outgoing: responseToSend,
       verificationCode: verification,
       peerId: peerId,
@@ -301,8 +384,7 @@ class _Session {
     this.relationshipKey,
   });
 
-  factory _Session.decode(String stored) {
-    final data = jsonDecode(stored);
+  factory _Session.decode(Object? data) {
     if (data
         case {
           'version': 1,
@@ -345,6 +427,7 @@ class _Session {
   final String? relationshipKey;
 
   bool get active => relationshipKey != null;
+  PairingOffer get self => role == PairingRole.inviter ? invite : response!;
   PairingOffer? get peer => role == PairingRole.inviter ? response : invite;
 
   _Session withProof(PairingPacket proof) => _Session(
@@ -362,7 +445,7 @@ class _Session {
     seed: seed!,
   );
 
-  String encode() => jsonEncode({
+  Map<String, Object?> toJson() => {
     'version': 1,
     'role': role.name,
     'invite': invite.packet.token,
@@ -370,5 +453,80 @@ class _Session {
     'ephemeralSeed': seed == null ? null : base64Encode(seed!),
     'proof': proof?.token,
     'relationshipKey': relationshipKey,
+  };
+}
+
+class ArchivedRelationship {
+  const ArchivedRelationship._({
+    required this.relationshipId,
+    required this.peerId,
+    required this._endedAt,
+    required this._noticeContext,
+  });
+
+  factory ArchivedRelationship._decode(Object? data) {
+    if (data case {
+      'relationshipId': String id,
+      'peerId': String peer,
+      'endedAt': int ended,
+      'noticeContext': String? context,
+    }) {
+      return ArchivedRelationship._(
+        relationshipId: id,
+        peerId: peer,
+        endedAt: ended,
+        noticeContext: context,
+      );
+    }
+    throw const FormatException('Invalid archived relationship');
+  }
+
+  final String relationshipId;
+  final String peerId;
+  final int _endedAt;
+  final String? _noticeContext;
+
+  DateTime get endedAt => DateTime.fromMillisecondsSinceEpoch(_endedAt);
+  bool get endedLocally => _noticeContext != null;
+
+  Map<String, Object?> _toJson() => {
+    'relationshipId': relationshipId,
+    'peerId': peerId,
+    'endedAt': _endedAt,
+    'noticeContext': _noticeContext,
+  };
+}
+
+class _Lifecycle {
+  const _Lifecycle({this.session, this.archives = const []});
+
+  factory _Lifecycle.decode(String stored) {
+    final data = jsonDecode(stored);
+    if (data case {'version': 1}) {
+      return _Lifecycle(session: _Session.decode(data));
+    }
+    if (data case {
+      'version': 2,
+      'session': Object? session,
+      'archives': List<Object?> archives,
+    }) {
+      return _Lifecycle(
+        session: session == null ? null : _Session.decode(session),
+        archives: List.unmodifiable(archives.map(ArchivedRelationship._decode)),
+      );
+    }
+    throw const FormatException('Invalid relationship lifecycle');
+  }
+
+  final _Session? session;
+  final List<ArchivedRelationship> archives;
+
+  _Lifecycle withSession(_Session? session) =>
+      _Lifecycle(session: session, archives: archives);
+
+  String encode() => jsonEncode({
+    'version': 2,
+    'session': session?.toJson(),
+    'archives': archives.map((archive) => archive._toJson()).toList(),
   });
 }

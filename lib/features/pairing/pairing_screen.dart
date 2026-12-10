@@ -33,6 +33,48 @@ class _PairingScreenState extends State<PairingScreen> {
     if (await _model.receive(_incoming.text) && mounted) _incoming.clear();
   }
 
+  Future<void> _confirmUnlink() async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Desvincular este dispositivo?'),
+        content: const Text(
+          'El vínculo terminará de inmediato en este móvil y quedará en el historial. '
+          'Podrás copiar un aviso para que la otra persona cierre su vínculo.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Desvincular'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted && await _model.unlink() && mounted) {
+      _incoming.clear();
+    }
+  }
+
+  Future<void> _copyNotice(ArchivedRelationship archive) async {
+    final String notice;
+    try {
+      notice = await _model.revocationNotice(archive.relationshipId);
+    } catch (_) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('No se pudo preparar el aviso de desvinculación.'),
+        ),
+      );
+      return;
+    }
+    if (mounted) await _copy(notice);
+  }
+
   Future<void> _copy(String code) async {
     final String message;
     try {
@@ -65,7 +107,8 @@ class _PairingScreenState extends State<PairingScreen> {
           final canReceive = switch (stage) {
             PairingStage.idle ||
             PairingStage.waitingForResponse ||
-            PairingStage.awaitingConfirmation => true,
+            PairingStage.awaitingConfirmation ||
+            PairingStage.active => true,
             _ => false,
           };
           return ListView(
@@ -140,7 +183,8 @@ class _PairingScreenState extends State<PairingScreen> {
                       PairingStage.idle => 'Invitación de la otra persona',
                       PairingStage.waitingForResponse =>
                         'Respuesta de la otra persona',
-                      _ => 'Confirmación de la otra persona',
+                      PairingStage.active => 'Aviso de desvinculación',
+                      _ => 'Confirmación o aviso de la otra persona',
                     },
                     counterText: '',
                   ),
@@ -151,7 +195,8 @@ class _PairingScreenState extends State<PairingScreen> {
                   child: Text(switch (stage) {
                     PairingStage.idle => 'Abrir invitación',
                     PairingStage.waitingForResponse => 'Abrir respuesta',
-                    _ => 'Verificar confirmación',
+                    PairingStage.active => 'Verificar aviso',
+                    _ => 'Verificar código',
                   }),
                 ),
               ],
@@ -160,6 +205,19 @@ class _PairingScreenState extends State<PairingScreen> {
                 const Text('Instalación vinculada'),
                 const SizedBox(height: 8),
                 SelectableText(view!.peerId!),
+                const SizedBox(height: 8),
+                OutlinedButton(
+                  onPressed: _model.busy ? null : _confirmUnlink,
+                  child: const Text('Desvincular'),
+                ),
+              ],
+              if (view != null && view.archives.isNotEmpty) ...[
+                const SizedBox(height: 16),
+                Text(
+                  'Relaciones archivadas',
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+                for (final archive in view.archives) _archiveTile(archive),
               ],
             ],
           );
@@ -168,6 +226,40 @@ class _PairingScreenState extends State<PairingScreen> {
     ),
   );
 
+  Widget _archiveTile(ArchivedRelationship archive) {
+    final endedAt = archive.endedAt;
+    final date = MaterialLocalizations.of(context).formatCompactDate(endedAt);
+    final time = MaterialLocalizations.of(context).formatTimeOfDay(
+      TimeOfDay.fromDateTime(endedAt),
+      alwaysUse24HourFormat: true,
+    );
+    return ExpansionTile(
+      key: ValueKey(archive.relationshipId),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(bottom: 8),
+      expandedCrossAxisAlignment: CrossAxisAlignment.start,
+      title: Text('Archivada · $date $time'),
+      subtitle: Text(
+        archive.endedLocally
+            ? 'Desvinculada en este móvil'
+            : 'Desvinculada por la otra persona',
+      ),
+      children: [
+        const Text('Identificador de relación'),
+        SelectableText(archive.relationshipId),
+        const SizedBox(height: 8),
+        const Text('Instalación anterior'),
+        SelectableText(archive.peerId),
+        if (archive.endedLocally)
+          OutlinedButton.icon(
+            onPressed: _model.busy ? null : () => _copyNotice(archive),
+            icon: const Icon(Icons.copy),
+            label: const Text('Copiar aviso de desvinculación'),
+          ),
+      ],
+    );
+  }
+
   String _instructions(PairingStage stage) => switch (stage) {
     PairingStage.idle => 'Una persona crea la invitación y la otra la pega aquí. Tienen 15 minutos para completar el intercambio.',
     PairingStage.waitingForResponse =>
@@ -175,7 +267,7 @@ class _PairingScreenState extends State<PairingScreen> {
     PairingStage.verify => 'Envía la respuesta si aparece el botón para copiarla. Después compara personalmente o por una llamada de confianza los ocho grupos del código. Acepta solo si todos coinciden.',
     PairingStage.awaitingConfirmation =>
       'Comparte tu confirmación y pega aquí la de la otra persona.',
-    PairingStage.active => 'Vínculo activo. Si la otra persona sigue esperando, comparte de nuevo tu confirmación.',
+    PairingStage.active => 'Vínculo activo. Si la otra persona sigue esperando, comparte de nuevo tu confirmación. Si te envió un aviso de desvinculación, puedes verificarlo aquí.',
   };
 }
 
@@ -192,6 +284,10 @@ class _PairingViewModel extends ChangeNotifier {
   Future<bool> begin() => _run(_repository.begin);
   Future<bool> receive(String input) => _run(() => _repository.receive(input));
   Future<bool> approve() => _run(_repository.approve);
+  Future<bool> unlink() => _run(_repository.unlink);
+
+  Future<String> revocationNotice(String relationshipId) =>
+      _repository.revocationNotice(relationshipId);
 
   Future<bool> _run(Future<PairingView> Function() action) async {
     if (busy) return false;
