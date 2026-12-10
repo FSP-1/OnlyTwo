@@ -1,30 +1,68 @@
-// This is a basic Flutter widget test.
-//
-// To perform an interaction with a widget in your test, use the WidgetTester
-// utility in the flutter_test package. For example, you can send tap and scroll
-// gestures. You can also use WidgetTester to find child widgets in the widget
-// tree, read text, and verify that the values of widget properties are correct.
-
-import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
-
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
 import 'package:onlytwo/main.dart';
 
 void main() {
-  testWidgets('Counter increments smoke test', (WidgetTester tester) async {
-    // Build our app and trigger a frame.
-    await tester.pumpWidget(const MyApp());
+  TestWidgetsFlutterBinding.ensureInitialized();
+  const channel = MethodChannel('onlytwo/sms_probe');
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
 
-    // Verify that our counter starts at 0.
-    expect(find.text('0'), findsOneWidget);
-    expect(find.text('1'), findsNothing);
+  setUp(() {
+    messenger.setMockMethodCallHandler(channel, (_) async => null);
+  });
 
-    // Tap the '+' icon and trigger a frame.
-    await tester.tap(find.byIcon(Icons.add));
+  tearDown(() {
+    messenger.setMockMethodCallHandler(channel, null);
+  });
+
+  testWidgets('validates the destination and displays the Android result', (
+    tester,
+  ) async {
+    final calls = <MethodCall>[];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return 'A1B2C3D4';
+    });
+    await tester.pumpWidget(const OnlyTwoApp());
+    await tester.tap(find.text('Enviar SMS de prueba'));
     await tester.pump();
+    expect(calls, isEmpty);
+    expect(
+      find.text('Introduce un número con prefijo internacional.'),
+      findsOneWidget,
+    );
 
-    // Verify that our counter has incremented.
-    expect(find.text('0'), findsNothing);
-    expect(find.text('1'), findsOneWidget);
+    await tester.enterText(find.byType(TextFormField), '+34600123456');
+    await tester.tap(find.text('Enviar SMS de prueba'));
+    await tester.pumpAndSettle();
+    expect(calls.single.method, 'send');
+    expect(calls.single.arguments, '+34600123456');
+    expect(find.textContaining('A1B2C3D4'), findsOneWidget);
+  });
+
+  testWidgets('shows an incoming code and a permission error', (tester) async {
+    messenger.setMockMethodCallHandler(channel, (_) async {
+      throw PlatformException(
+        code: 'permission',
+        message: 'Permisos SMS denegados.',
+      );
+    });
+    await tester.pumpWidget(const OnlyTwoApp());
+    await messenger.handlePlatformMessage(
+      channel.name,
+      const StandardMethodCodec().encodeMethodCall(
+        const MethodCall('received', '1234ABCD'),
+      ),
+      null,
+    );
+    await tester.pump();
+    expect(find.textContaining('1234ABCD'), findsOneWidget);
+
+    await tester.enterText(find.byType(TextFormField), '+34600123456');
+    await tester.tap(find.text('Enviar SMS de prueba'));
+    await tester.pumpAndSettle();
+    expect(find.text('Permisos SMS denegados.'), findsOneWidget);
   });
 }
