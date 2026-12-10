@@ -29,7 +29,19 @@ class LocalIdentityRepository {
   static const _storage = FlutterSecureStorage(
     aOptions: AndroidOptions(resetOnError: false),
   );
-  static const _key = 'onlytwo.local_identity';
+  LocalIdentityRepository({this._storageKey = 'onlytwo.local_identity'});
+
+  final String _storageKey;
+
+  Future<List<int>> sign(List<int> message) async {
+    await _loading;
+    final stored = await _storage.read(key: _storageKey);
+    if (stored == null) throw StateError('Local identity is missing');
+    final record = _IdentityRecord.decode(stored);
+    final algorithm = Ed25519();
+    final pair = await algorithm.newKeyPairFromSeed(record.signingSeed);
+    return (await algorithm.sign(message, keyPair: pair)).bytes;
+  }
 
   Future<LocalProfile>? _loading;
 
@@ -37,7 +49,7 @@ class LocalIdentityRepository {
       _loading ??= _readOrCreate().whenComplete(() => _loading = null);
 
   Future<LocalProfile> _readOrCreate() async {
-    final stored = await _storage.read(key: _key);
+    final stored = await _storage.read(key: _storageKey);
     if (stored != null) return _IdentityRecord.decode(stored).toProfile();
 
     final random = Random.secure();
@@ -48,7 +60,7 @@ class LocalIdentityRepository {
       agreementSeed: List.generate(32, (_) => random.nextInt(256)),
     );
     final profile = await record.toProfile();
-    await _storage.write(key: _key, value: record.encode());
+    await _storage.write(key: _storageKey, value: record.encode());
     return profile;
   }
 
@@ -59,7 +71,7 @@ class LocalIdentityRepository {
     }
 
     await _loading;
-    final stored = await _storage.read(key: _key);
+    final stored = await _storage.read(key: _storageKey);
     if (stored == null) throw StateError('Local identity is missing');
 
     final current = _IdentityRecord.decode(stored);
@@ -70,7 +82,7 @@ class LocalIdentityRepository {
       agreementSeed: current.agreementSeed,
     );
     final profile = await updated.toProfile();
-    await _storage.write(key: _key, value: updated.encode());
+    await _storage.write(key: _storageKey, value: updated.encode());
     return profile;
   }
 }

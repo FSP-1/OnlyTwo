@@ -1,0 +1,226 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'pairing_repository.dart';
+
+class PairingScreen extends StatefulWidget {
+  const PairingScreen({super.key, required this.repository});
+
+  final PairingRepository repository;
+
+  @override
+  State<PairingScreen> createState() => _PairingScreenState();
+}
+
+class _PairingScreenState extends State<PairingScreen> {
+  late final _model = _PairingViewModel(widget.repository);
+  final _incoming = TextEditingController();
+
+  @override
+  void initState() {
+    super.initState();
+    _model.load();
+  }
+
+  @override
+  void dispose() {
+    _incoming.dispose();
+    _model.dispose();
+    super.dispose();
+  }
+
+  Future<void> _receive() async {
+    if (await _model.receive(_incoming.text) && mounted) _incoming.clear();
+  }
+
+  Future<void> _copy(String code) async {
+    final String message;
+    try {
+      await Clipboard.setData(ClipboardData(text: code));
+      message = 'Código copiado.';
+    } on PlatformException {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No se pudo copiar el código.')),
+      );
+      return;
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Vincular dispositivos')),
+    body: SafeArea(
+      child: ListenableBuilder(
+        listenable: _model,
+        builder: (context, _) {
+          final view = _model.view;
+          final stage = view?.stage;
+          final outgoing = view?.outgoing;
+          final comparison = view?.verificationCode;
+          final response = view?.response;
+          final canReceive = switch (stage) {
+            PairingStage.idle ||
+            PairingStage.waitingForResponse ||
+            PairingStage.awaitingConfirmation => true,
+            _ => false,
+          };
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (stage != null) Text(_instructions(stage)),
+              if (_model.busy) ...[
+                const SizedBox(height: 8),
+                const LinearProgressIndicator(),
+              ],
+              if (_model.error != null) ...[
+                const SizedBox(height: 8),
+                Semantics(liveRegion: true, child: Text(_model.error!)),
+                if (stage == null)
+                  OutlinedButton(
+                    onPressed: _model.busy ? null : _model.load,
+                    child: const Text('Reintentar'),
+                  ),
+              ],
+              if (stage == PairingStage.idle) ...[
+                const SizedBox(height: 16),
+                FilledButton(
+                  onPressed: _model.busy ? null : _model.begin,
+                  child: const Text('Crear invitación'),
+                ),
+              ],
+              if (outgoing != null) ...[
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _model.busy ? null : () => _copy(outgoing),
+                  icon: const Icon(Icons.copy),
+                  label: Text(switch (stage) {
+                    PairingStage.waitingForResponse => 'Copiar invitación',
+                    PairingStage.verify => 'Copiar respuesta',
+                    _ => 'Copiar confirmación',
+                  }),
+                ),
+              ],
+              if (response != null)
+                OutlinedButton(
+                  onPressed: _model.busy ? null : () => _copy(response),
+                  child: const Text('Volver a copiar respuesta'),
+                ),
+              if (comparison != null) ...[
+                const SizedBox(height: 16),
+                const Text('Código de verificación'),
+                const SizedBox(height: 8),
+                SelectableText(
+                  comparison,
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ],
+              if (stage == PairingStage.verify) ...[
+                const SizedBox(height: 8),
+                FilledButton(
+                  onPressed: _model.busy ? null : _model.approve,
+                  child: const Text('Los códigos coinciden y acepto'),
+                ),
+              ],
+              if (canReceive) ...[
+                const SizedBox(height: 16),
+                TextField(
+                  controller: _incoming,
+                  enabled: !_model.busy,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  minLines: 2,
+                  maxLines: 3,
+                  maxLength: maxPairingCodeLength,
+                  decoration: InputDecoration(
+                    labelText: switch (stage) {
+                      PairingStage.idle => 'Invitación de la otra persona',
+                      PairingStage.waitingForResponse =>
+                        'Respuesta de la otra persona',
+                      _ => 'Confirmación de la otra persona',
+                    },
+                    counterText: '',
+                  ),
+                ),
+                const SizedBox(height: 8),
+                FilledButton(
+                  onPressed: _model.busy ? null : _receive,
+                  child: Text(switch (stage) {
+                    PairingStage.idle => 'Abrir invitación',
+                    PairingStage.waitingForResponse => 'Abrir respuesta',
+                    _ => 'Verificar confirmación',
+                  }),
+                ),
+              ],
+              if (stage == PairingStage.active && view?.peerId != null) ...[
+                const SizedBox(height: 16),
+                const Text('Instalación vinculada'),
+                const SizedBox(height: 8),
+                SelectableText(view!.peerId!),
+              ],
+            ],
+          );
+        },
+      ),
+    ),
+  );
+
+  String _instructions(PairingStage stage) => switch (stage) {
+    PairingStage.idle => 'Una persona crea la invitación y la otra la pega aquí. Tienen 15 minutos para completar el intercambio.',
+    PairingStage.waitingForResponse =>
+      'Comparte la invitación con la otra persona y pega aquí su respuesta.',
+    PairingStage.verify => 'Envía la respuesta si aparece el botón para copiarla. Después compara personalmente o por una llamada de confianza los ocho grupos del código. Acepta solo si todos coinciden.',
+    PairingStage.awaitingConfirmation =>
+      'Comparte tu confirmación y pega aquí la de la otra persona.',
+    PairingStage.active => 'Vínculo activo. Si la otra persona sigue esperando, comparte de nuevo tu confirmación.',
+  };
+}
+
+class _PairingViewModel extends ChangeNotifier {
+  _PairingViewModel(this._repository);
+
+  final PairingRepository _repository;
+  PairingView? view;
+  String? error;
+  bool busy = false;
+  bool _disposed = false;
+
+  Future<bool> load() => _run(_repository.load);
+  Future<bool> begin() => _run(_repository.begin);
+  Future<bool> receive(String input) => _run(() => _repository.receive(input));
+  Future<bool> approve() => _run(_repository.approve);
+
+  Future<bool> _run(Future<PairingView> Function() action) async {
+    if (busy) return false;
+    busy = true;
+    error = null;
+    notifyListeners();
+    try {
+      view = await action();
+      return true;
+    } on PairingException catch (failure) {
+      error = failure.message;
+      try {
+        view = await _repository.load();
+      } catch (_) {
+        view = null;
+      }
+      return false;
+    } catch (_) {
+      error = 'No se pudo completar la vinculación. Vuelve a intentarlo.';
+      return false;
+    } finally {
+      busy = false;
+      if (!_disposed) notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
+  }
+}

@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../pairing/pairing_repository.dart';
+import '../pairing/pairing_screen.dart';
 import '../sms_probe/sms_probe_screen.dart';
 import 'local_identity_repository.dart';
 
@@ -12,7 +14,9 @@ class LocalProfileScreen extends StatefulWidget {
 }
 
 class _LocalProfileScreenState extends State<LocalProfileScreen> {
-  final _model = _LocalProfileViewModel();
+  final _identity = LocalIdentityRepository();
+  late final _model = _LocalProfileViewModel(_identity);
+  late final _pairing = PairingRepository(identity: _identity);
   final _name = TextEditingController();
   final _form = GlobalKey<FormState>();
 
@@ -105,6 +109,15 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
                 const Text('Identificador de instalación'),
                 const SizedBox(height: 8),
                 SelectableText(profile.installationId),
+                const SizedBox(height: 16),
+                OutlinedButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => PairingScreen(repository: _pairing),
+                    ),
+                  ),
+                  child: const Text('Vincular dispositivos'),
+                ),
               ],
             ],
           );
@@ -115,7 +128,9 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
 }
 
 class _LocalProfileViewModel extends ChangeNotifier {
-  final _repository = LocalIdentityRepository();
+  _LocalProfileViewModel(this._repository);
+
+  final LocalIdentityRepository _repository;
 
   LocalProfile? profile;
   String? status;
