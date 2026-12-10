@@ -183,7 +183,7 @@ class _EncryptedSmsViewModel extends ChangeNotifier {
     try {
       status = await action();
       return true;
-    } on SmsTransportException catch (error) {
+    } on TransportException catch (error) {
       status = error.message;
     } on PlatformException catch (error) {
       status = error.message ?? 'Android no pudo completar la operación.';

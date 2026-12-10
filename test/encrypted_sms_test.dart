@@ -64,9 +64,9 @@ void main() {
       expect(await b.openSms('$frame='), isNull);
       await expectLater(
         a.sealSms('é' * 35),
-        throwsA(isA<SmsTransportException>()),
+        throwsA(isA<TransportException>()),
       );
-      await expectLater(a.sealSms(''), throwsA(isA<SmsTransportException>()));
+      await expectLater(a.sealSms(''), throwsA(isA<TransportException>()));
     },
   );
 
@@ -89,7 +89,7 @@ void main() {
     final b = peer('b');
     await expectLater(
       a.sealSms('Sin pareja'),
-      throwsA(isA<SmsTransportException>()),
+      throwsA(isA<TransportException>()),
     );
     expect(await a.openSms('SMS personal ajeno a OnlyTwo'), isNull);
     await pair(a, b);

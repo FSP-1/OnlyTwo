@@ -5,12 +5,12 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
-import '../../core/communication/encrypted_sms_frame.dart';
+import '../../core/communication/encrypted_transport_frame.dart';
 import '../identity/local_identity_repository.dart';
 import 'pairing_protocol.dart';
 
-export '../../core/communication/encrypted_sms_frame.dart'
-    show SmsTransportException, maxSmsPlaintextBytes;
+export '../../core/communication/encrypted_transport_frame.dart'
+    show TransportException, maxSmsPlaintextBytes, maxBluetoothPlaintextBytes;
 export 'pairing_protocol.dart' show PairingException, maxPairingCodeLength;
 
 enum PairingStage {
@@ -130,42 +130,54 @@ class PairingRepository {
     return _save(state.withSession(current.withProof(proof)));
   });
 
-  Future<String> sealSms(String text) => _serial(() async {
-    final state = await _current();
-    final session = state.session;
-    if (session == null || !session.active) {
-      throw const SmsTransportException('Vincula los móviles antes de enviar.');
-    }
-    final counters = state.sms.reserve();
-    final wire = await EncryptedSmsFrame.seal(
-      text: text,
-      relationshipId: session.invite.sessionId,
-      senderRole: session.role.name,
-      relationshipKey: base64Decode(session.relationshipKey!),
-      sequence: counters.sent,
-    );
-    await _write(state.withSms(counters));
-    return wire;
-  });
+  Future<String> sealSms(String text) => _seal(text, EncryptedTransport.sms);
+  Future<String> sealBluetooth(String text) =>
+      _seal(text, EncryptedTransport.bluetooth);
 
-  Future<String?> openSms(String wire) => _serial(() async {
-    final frame = EncryptedSmsFrame.parse(wire);
-    if (frame == null) return null;
-    final state = await _current();
-    final session = state.session;
-    if (session == null || !session.active) return null;
-    final accepted = state.sms.accepting(frame.sequence);
-    if (accepted == null) return null;
+  Future<String> _seal(String text, EncryptedTransport transport) => _serial(
+    () async {
+      final state = await _current();
+      final session = state.session;
+      if (session == null || !session.active) {
+        throw const TransportException('Vincula los móviles antes de enviar.');
+      }
+      final counters = state.countersFor(transport).reserve();
+      final wire = await EncryptedTransportFrame.seal(
+        text: text,
+        transport: transport,
+        relationshipId: session.invite.sessionId,
+        senderRole: session.role.name,
+        relationshipKey: base64Decode(session.relationshipKey!),
+        sequence: counters.sent,
+      );
+      await _write(state.withCounters(transport, counters));
+      return wire;
+    },
+  );
 
-    final plaintext = await frame.open(
-      relationshipId: session.invite.sessionId,
-      senderRole: session.role.peer.name,
-      relationshipKey: base64Decode(session.relationshipKey!),
-    );
-    if (plaintext == null) return null;
-    await _write(state.withSms(accepted));
-    return plaintext;
-  });
+  Future<String?> openSms(String wire) => _open(wire, EncryptedTransport.sms);
+  Future<String?> openBluetooth(String wire) =>
+      _open(wire, EncryptedTransport.bluetooth);
+
+  Future<String?> _open(String wire, EncryptedTransport transport) =>
+      _serial(() async {
+        final frame = EncryptedTransportFrame.parse(wire, transport);
+        if (frame == null) return null;
+        final state = await _current();
+        final session = state.session;
+        if (session == null || !session.active) return null;
+        final accepted = state.countersFor(transport).accepting(frame.sequence);
+        if (accepted == null) return null;
+
+        final plaintext = await frame.open(
+          relationshipId: session.invite.sessionId,
+          senderRole: session.role.peer.name,
+          relationshipKey: base64Decode(session.relationshipKey!),
+        );
+        if (plaintext == null) return null;
+        await _write(state.withCounters(transport, accepted));
+        return plaintext;
+      });
 
   Future<PairingView> unlink() => _serial(() async {
     final state = await _current();
@@ -541,7 +553,7 @@ class _Lifecycle {
   const _Lifecycle({
     this.session,
     this.archives = const [],
-    this.sms = SmsCounters.empty,
+    this.counters = const {},
   });
 
   factory _Lifecycle.decode(String stored) {
@@ -557,9 +569,11 @@ class _Lifecycle {
       return _Lifecycle(
         session: session == null ? null : _Session.decode(session),
         archives: List.unmodifiable(archives.map(ArchivedRelationship._decode)),
-        sms: (data as Map<String, dynamic>).containsKey('sms')
-            ? SmsCounters.decode(data['sms'])
-            : SmsCounters.empty,
+        counters: {
+          for (final transport in EncryptedTransport.values)
+            if ((data as Map<String, dynamic>).containsKey(transport.name))
+              transport: TransportCounters.decode(data[transport.name]),
+        },
       );
     }
     throw const FormatException('Invalid relationship lifecycle');
@@ -568,25 +582,36 @@ class _Lifecycle {
   final _Session? session;
   final List<ArchivedRelationship> archives;
 
-  final SmsCounters sms;
+  final Map<EncryptedTransport, TransportCounters> counters;
+
+  TransportCounters countersFor(EncryptedTransport transport) =>
+      counters[transport] ?? TransportCounters.empty;
 
   _Lifecycle withSession(_Session? session) => _Lifecycle(
     session: session,
     archives: archives,
-    sms:
+    counters:
         session?.active == true &&
             session?.invite.sessionId == this.session?.invite.sessionId
-        ? sms
-        : SmsCounters.empty,
+        ? counters
+        : const {},
   );
 
-  _Lifecycle withSms(SmsCounters counters) =>
-      _Lifecycle(session: session, archives: archives, sms: counters);
+  _Lifecycle withCounters(
+    EncryptedTransport transport,
+    TransportCounters state,
+  ) => _Lifecycle(
+    session: session,
+    archives: archives,
+    counters: {...counters, transport: state},
+  );
 
   String encode() => jsonEncode({
     'version': 2,
     'session': session?.toJson(),
-    if (session?.active == true) 'sms': sms.toJson(),
+    if (session?.active == true)
+      for (final entry in counters.entries)
+        entry.key.name: entry.value.toJson(),
     'archives': archives.map((archive) => archive._toJson()).toList(),
   });
 }

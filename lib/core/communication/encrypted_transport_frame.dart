@@ -5,7 +5,30 @@ import 'dart:typed_data';
 import 'package:cryptography/cryptography.dart';
 
 const maxSmsPlaintextBytes = 69;
-const _prefix = 'OT5:';
+const maxBluetoothPlaintextBytes = 512;
+
+enum EncryptedTransport {
+  sms('OT5:', 'onlytwo-encrypted-sms-v1', maxSmsPlaintextBytes, 160),
+  bluetooth(
+    'OT6:',
+    'onlytwo-encrypted-bluetooth-v1',
+    maxBluetoothPlaintextBytes,
+    751,
+  );
+
+  const EncryptedTransport(
+    this.prefix,
+    this.keyContext,
+    this.maxPlaintextBytes,
+    this.maxWireLength,
+  );
+
+  final String prefix;
+  final String keyContext;
+  final int maxPlaintextBytes;
+  final int maxWireLength;
+}
+
 const _relationshipBytes = 16;
 const _nonceOffset = 20;
 const _headerBytes = 32;
@@ -14,31 +37,37 @@ const _maxSequence = 0xffffffff;
 const _receiveWindow = 64;
 final _alphabet = RegExp(r'^[A-Za-z0-9_-]+$');
 
-class SmsTransportException implements Exception {
-  const SmsTransportException(this.message);
+class TransportException implements Exception {
+  const TransportException(this.message);
 
   final String message;
 }
 
-class EncryptedSmsFrame {
-  EncryptedSmsFrame._(this._bytes);
+class EncryptedTransportFrame {
+  EncryptedTransportFrame._(this._bytes, this._transport);
 
   final Uint8List _bytes;
+  final EncryptedTransport _transport;
 
   static final _cipher = AesGcm.with256bits();
 
   int get sequence =>
       ByteData.sublistView(_bytes).getUint32(_relationshipBytes);
 
-  static EncryptedSmsFrame? parse(String wire) {
-    if (!wire.startsWith(_prefix) || wire.length < 70 || wire.length > 160) {
+  static EncryptedTransportFrame? parse(
+    String wire,
+    EncryptedTransport transport,
+  ) {
+    if (!wire.startsWith(transport.prefix) ||
+        wire.length < 70 ||
+        wire.length > transport.maxWireLength) {
       return null;
     }
-    final encoded = wire.substring(_prefix.length);
+    final encoded = wire.substring(transport.prefix.length);
     if (!_alphabet.hasMatch(encoded)) return null;
     try {
       final bytes = base64Url.decode(base64Url.normalize(encoded));
-      final frame = EncryptedSmsFrame._(bytes);
+      final frame = EncryptedTransportFrame._(bytes, transport);
       if (frame.sequence == 0 || frame._encode() != encoded) return null;
       return frame;
     } on FormatException {
@@ -48,14 +77,17 @@ class EncryptedSmsFrame {
 
   static Future<String> seal({
     required String text,
+    required EncryptedTransport transport,
     required String relationshipId,
     required String senderRole,
     required List<int> relationshipKey,
     required int sequence,
   }) async {
     final plaintext = utf8.encode(text);
-    if (plaintext.isEmpty || plaintext.length > maxSmsPlaintextBytes) {
-      throw const SmsTransportException('Escribe entre 1 y 69 bytes de texto.');
+    if (plaintext.isEmpty || plaintext.length > transport.maxPlaintextBytes) {
+      throw TransportException(
+        'Escribe entre 1 y ${transport.maxPlaintextBytes} bytes de texto.',
+      );
     }
     final relation = _relationBytes(relationshipId);
     final nonce = _cipher.newNonce();
@@ -65,14 +97,15 @@ class EncryptedSmsFrame {
     ByteData.sublistView(header).setUint32(_relationshipBytes, sequence);
     final box = await _cipher.encrypt(
       plaintext,
-      secretKey: await _key(relationshipKey, relation, senderRole),
+      secretKey: await _key(relationshipKey, relation, senderRole, transport),
       nonce: nonce,
-      aad: [...ascii.encode(_prefix), ...header],
+      aad: [...ascii.encode(transport.prefix), ...header],
     );
-    final frame = EncryptedSmsFrame._(
+    final frame = EncryptedTransportFrame._(
       Uint8List.fromList([...header, ...box.cipherText, ...box.mac.bytes]),
+      transport,
     );
-    return '$_prefix${frame._encode()}';
+    return '${transport.prefix}${frame._encode()}';
   }
 
   Future<String?> open({
@@ -93,8 +126,13 @@ class EncryptedSmsFrame {
     try {
       final plaintext = await _cipher.decrypt(
         box,
-        secretKey: await _key(relationshipKey, relation, senderRole),
-        aad: [...ascii.encode(_prefix), ..._bytes.take(_headerBytes)],
+        secretKey: await _key(
+          relationshipKey,
+          relation,
+          senderRole,
+          _transport,
+        ),
+        aad: [...ascii.encode(_transport.prefix), ..._bytes.take(_headerBytes)],
       );
       return utf8.decode(plaintext);
     } on SecretBoxAuthenticationError {
@@ -118,17 +156,18 @@ class EncryptedSmsFrame {
     List<int> root,
     List<int> relation,
     String role,
+    EncryptedTransport transport,
   ) => Hkdf(hmac: Hmac.sha256(), outputLength: 32).deriveKey(
     secretKey: SecretKey(root),
     nonce: relation,
-    info: ascii.encode('onlytwo-encrypted-sms-v1/$role'),
+    info: ascii.encode('${transport.keyContext}/$role'),
   );
 }
 
-class SmsCounters {
-  const SmsCounters(this.sent, this._received);
+class TransportCounters {
+  const TransportCounters(this.sent, this._received);
 
-  factory SmsCounters.decode(Object? data) {
+  factory TransportCounters.decode(Object? data) {
     if (data case [int sent, List<Object?> received]
         when sent >= 0 &&
             sent <= _maxSequence &&
@@ -136,31 +175,31 @@ class SmsCounters {
             received.every(
               (value) => value is int && value > 0 && value <= _maxSequence,
             )) {
-      return SmsCounters(sent, List<int>.unmodifiable(received));
+      return TransportCounters(sent, List<int>.unmodifiable(received));
     }
-    throw const FormatException('Invalid SMS counters');
+    throw const FormatException('Invalid transport counters');
   }
 
-  static const empty = SmsCounters(0, []);
+  static const empty = TransportCounters(0, []);
   final int sent;
   final List<int> _received;
 
-  SmsCounters reserve() {
+  TransportCounters reserve() {
     if (sent == _maxSequence) {
-      throw const SmsTransportException(
-        'Se agotó el contador de SMS de este vínculo.',
+      throw const TransportException(
+        'Se agotó el contador de este transporte.',
       );
     }
-    return SmsCounters(sent + 1, _received);
+    return TransportCounters(sent + 1, _received);
   }
 
-  SmsCounters? accepting(int sequence) {
+  TransportCounters? accepting(int sequence) {
     final high = _received.fold(0, max);
     if (sequence <= high - _receiveWindow || _received.contains(sequence)) {
       return null;
     }
     final floor = max(high, sequence) - _receiveWindow;
-    return SmsCounters(sent, [
+    return TransportCounters(sent, [
       ..._received.where((value) => value > floor),
       sequence,
     ]);

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../bluetooth/bluetooth_screen.dart';
 import '../encrypted_sms/encrypted_sms_screen.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/pairing_screen.dart';
@@ -51,6 +52,15 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
     appBar: AppBar(
       title: const Text('Mi perfil'),
       actions: [
+        IconButton(
+          tooltip: 'Bluetooth',
+          icon: const Icon(Icons.bluetooth),
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => BluetoothScreen(repository: _pairing),
+            ),
+          ),
+        ),
         if (kDebugMode)
           IconButton(
             tooltip: 'SMS cifrado',
