@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:onlytwo/main.dart';
+import 'package:onlytwo/features/sms_probe/sms_probe_screen.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -25,7 +25,7 @@ void main() {
       calls.add(call);
       return 'A1B2C3D4';
     });
-    await tester.pumpWidget(const OnlyTwoApp());
+    await tester.pumpWidget(const MaterialApp(home: SmsProbeScreen()));
     await tester.tap(find.text('Enviar SMS de prueba'));
     await tester.pump();
     expect(calls, isEmpty);
@@ -49,7 +49,7 @@ void main() {
         message: 'Permisos SMS denegados.',
       );
     });
-    await tester.pumpWidget(const OnlyTwoApp());
+    await tester.pumpWidget(const MaterialApp(home: SmsProbeScreen()));
     await messenger.handlePlatformMessage(
       channel.name,
       const StandardMethodCodec().encodeMethodCall(
