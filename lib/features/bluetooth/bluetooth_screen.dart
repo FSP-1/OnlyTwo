@@ -131,6 +131,13 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
               child: const Text('Enviar por Bluetooth'),
             ),
             const SizedBox(height: 16),
+            if (widget.privateChat)
+              OutlinedButton(
+                onPressed: _model.selected != null && !_model.busy
+                    ? _model.synchronize
+                    : null,
+                child: const Text('Sincronizar'),
+              ),
             Semantics(liveRegion: true, child: Text(_model.status)),
             const SizedBox(height: 8),
             if (!widget.privateChat) ...[
@@ -265,13 +272,7 @@ class _BluetoothViewModel extends ChangeNotifier {
     if (address == null) {
       throw const TransportException('Selecciona el móvil de destino.');
     }
-    Future<void> submit(String wire) async {
-      if (_disposed) throw const TransportException('La pantalla se cerró.');
-      await _channel.invokeMethod<void>('send', {
-        'address': address,
-        'frame': wire,
-      });
-    }
+    Future<void> submit(String wire) => _submit(address, wire);
 
     final chat = _chat;
     if (chat == null) {
@@ -281,6 +282,25 @@ class _BluetoothViewModel extends ChangeNotifier {
     }
     return 'El otro socket recibió los bytes. Comprueba el texto en el otro móvil.';
   });
+
+  Future<void> _submit(String address, String frame) async {
+    if (_disposed) throw const TransportException('La pantalla se cerró.');
+    await _channel.invokeMethod<void>('send', {
+      'address': address,
+      'frame': frame,
+    });
+  }
+
+  Future<bool> synchronize() =>
+      _perform('Sincronizando por Bluetooth…', () async {
+        final address = selected;
+        if (address == null) {
+          throw const TransportException('Selecciona el móvil de destino.');
+        }
+        return PrivateChatController.syncStatus(
+          await _chat!.synchronize((frame) => _submit(address, frame)),
+        );
+      });
 
   Future<bool> _perform(
     String pending,

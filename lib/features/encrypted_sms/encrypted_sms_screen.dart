@@ -69,7 +69,7 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
             children: [
               Text(
                 widget.privateChat
-                    ? 'Mantén el chat por SMS abierto en ambos móviles. Cada envío usa un SMS y puede tener coste.'
+                    ? 'Mantén el chat por SMS abierto en ambos móviles. Cada mensaje o acuse usa un SMS y puede tener coste.'
                     : 'Usa texto de prueba y mantén esta pantalla abierta en ambos móviles. '
                           'Cada envío usa un SMS y puede tener coste.',
               ),
@@ -128,6 +128,13 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
                 child: const Text('Enviar SMS cifrado'),
               ),
               const SizedBox(height: 16),
+              if (widget.privateChat)
+                OutlinedButton(
+                  onPressed: _model.ready && !_model.busy
+                      ? () => _model.synchronize(_destination.text.trim())
+                      : null,
+                  child: const Text('Sincronizar por SMS'),
+                ),
               Semantics(liveRegion: true, child: Text(_model.status)),
               const SizedBox(height: 8),
               if (!widget.privateChat) ...[
@@ -194,13 +201,7 @@ class _EncryptedSmsViewModel extends ChangeNotifier {
   Future<bool> send(String destination, String text) => _perform(
     'Preparando el SMS cifrado…',
     () async {
-      Future<void> submit(String frame) async {
-        if (_disposed) throw const TransportException('La pantalla se cerró.');
-        await _channel.invokeMethod<void>('send', {
-          'destination': destination,
-          'frame': frame,
-        });
-      }
+      Future<void> submit(String frame) => _submit(destination, frame);
 
       final chat = _chat;
       if (chat == null) {
@@ -211,6 +212,26 @@ class _EncryptedSmsViewModel extends ChangeNotifier {
       return 'Android confirmó el envío. Comprueba el texto en el otro móvil.';
     },
   );
+
+  Future<void> _submit(String destination, String frame) async {
+    if (_disposed) throw const TransportException('La pantalla se cerró.');
+    await _channel.invokeMethod<void>('send', {
+      'destination': destination,
+      'frame': frame,
+    });
+  }
+
+  Future<bool> synchronize(String destination) =>
+      _perform('Sincronizando por SMS…', () async {
+        if (!destinationPattern.hasMatch(destination)) {
+          throw const TransportException(
+            'Introduce un número con prefijo internacional.',
+          );
+        }
+        return PrivateChatController.syncStatus(
+          await _chat!.synchronize((frame) => _submit(destination, frame)),
+        );
+      });
 
   Future<bool> _perform(
     String pending,

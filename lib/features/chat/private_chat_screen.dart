@@ -19,6 +19,39 @@ class PrivateChatScreen extends StatefulWidget {
 
 class _PrivateChatScreenState extends State<PrivateChatScreen> {
   late Future<({bool active, List<ChatMessage> messages})> _chat = _load();
+  final _draft = TextEditingController();
+  bool _saving = false;
+  String? _queueStatus;
+
+  Future<void> _queue() async {
+    setState(() {
+      _saving = true;
+      _queueStatus = null;
+    });
+    try {
+      await widget.repository.enqueueChatMessage(_draft.text);
+      if (!mounted) return;
+      _draft.clear();
+      _queueStatus = 'Mensaje guardado en la cola.';
+      _reload();
+    } on TransportException catch (error) {
+      _queueStatus = error.message;
+    } catch (_) {
+      _queueStatus = 'No se pudo guardar el mensaje.';
+    } finally {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+        });
+      }
+    }
+  }
+
+  @override
+  void dispose() {
+    _draft.dispose();
+    super.dispose();
+  }
 
   Future<({bool active, List<ChatMessage> messages})> _load() async {
     final view = await widget.repository.load();
@@ -64,6 +97,23 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
                 )
               else ...[
                 ChatHistory(messages: chat!.messages),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: _draft,
+                  enabled: !_saving,
+                  maxLines: 2,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  decoration: const InputDecoration(
+                    labelText: 'Mensaje para enviar después',
+                  ),
+                ),
+                OutlinedButton(
+                  onPressed: _saving ? null : _queue,
+                  child: const Text('Guardar en cola'),
+                ),
+                if (_queueStatus != null)
+                  Semantics(liveRegion: true, child: Text(_queueStatus!)),
                 const SizedBox(height: 16),
                 Text(
                   'Elegir transporte',

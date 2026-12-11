@@ -50,6 +50,7 @@ class _Bubble extends StatelessWidget {
       ChatMessageState.received => 'Recibido',
       ChatMessageState.unconfirmed => 'Sin confirmación local',
       ChatMessageState.submitted => 'Aceptado por el transporte',
+      ChatMessageState.delivered => 'Entregado',
     };
     return Align(
       alignment: message.incoming

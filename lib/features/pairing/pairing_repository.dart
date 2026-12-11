@@ -201,6 +201,28 @@ class PairingRepository {
     return (id: payload.id, frame: prepared.frame);
   });
 
+  Future<void> enqueueChatMessage(String text) => _serial(() async {
+    final state = await _current();
+    if (state.session?.active != true) {
+      throw const TransportException(
+        'Vincula los móviles antes de guardar el mensaje.',
+      );
+    }
+    final payload = ChatPayload(const Uuid().v4(), text);
+    payload.encode(ChatTransport.wifiDirect);
+    await _write(
+      state.withMessages([
+        ...state.messages,
+        ChatMessage(
+          id: payload.id,
+          text: text,
+          localTime: _clock().toLocal(),
+          state: ChatMessageState.unconfirmed,
+        ),
+      ]),
+    );
+  });
+
   Future<void> confirmChatSubmission(String id) => _serial(() async {
     final state = await _current();
     if (state.session?.active != true) return;
@@ -210,7 +232,40 @@ class PairingRepository {
     );
     if (index < 0) return;
     final messages = state.messages.toList();
-    messages[index] = messages[index].submitted();
+    messages[index] = messages[index].update(ChatMessageState.submitted);
+    await _write(state.withMessages(messages));
+  });
+
+  Future<String?> prepareChatRetry(
+    ChatTransport transport,
+    String id,
+  ) => _serial(() async {
+    final state = await _current();
+    if (state.session?.active != true) return null;
+    final message = state.messages.where((entry) => entry.id == id).firstOrNull;
+    if (message == null || !message.needsSync) return null;
+    final payload = ChatPayload(id, message.incoming ? '' : message.text);
+    if (!message.incoming &&
+        utf8.encode(message.text).length > transport.maxTextBytes) {
+      return null;
+    }
+    final bytes = message.incoming
+        ? payload.encodeReceipt()
+        : payload.encode(transport);
+    final prepared = await _prepareFrame(state, transport.encryption, bytes);
+    await _write(prepared.state);
+    return prepared.frame;
+  });
+
+  Future<void> confirmChatReceiptSubmission(String id) => _serial(() async {
+    final state = await _current();
+    final index = state.messages.indexWhere(
+      (message) =>
+          message.id == id && message.incoming && message.receiptPending,
+    );
+    if (state.session?.active != true || index < 0) return;
+    final messages = state.messages.toList();
+    messages[index] = messages[index].update(ChatMessageState.received);
     await _write(state.withMessages(messages));
   });
 
@@ -221,21 +276,38 @@ class PairingRepository {
         final payload = ChatPayload.decode(received.bytes);
         if (payload == null) return false;
         final updated = received.state;
-        if (updated.messages.any((message) => message.id == payload.id)) {
-          await _write(updated);
+        final messages = updated.messages.toList();
+        final index = messages.indexWhere(
+          (message) => message.id == payload.id,
+        );
+        if (payload.isReceipt) {
+          if (index < 0 || messages[index].incoming) return false;
+          final changed = messages[index].state != ChatMessageState.delivered;
+          messages[index] = messages[index].update(ChatMessageState.delivered);
+          await _write(updated.withMessages(messages));
+          return changed;
+        }
+        if (index >= 0) {
+          final original = messages[index];
+          if (original.incoming && original.text == payload.text) {
+            messages[index] = original.update(
+              ChatMessageState.received,
+              receiptPending: true,
+            );
+          }
+          await _write(updated.withMessages(messages));
           return false;
         }
-        await _write(
-          updated.withMessages([
-            ...updated.messages,
-            ChatMessage(
-              id: payload.id,
-              text: payload.text,
-              localTime: _clock().toLocal(),
-              state: ChatMessageState.received,
-            ),
-          ]),
+        messages.add(
+          ChatMessage(
+            id: payload.id,
+            text: payload.text,
+            localTime: _clock().toLocal(),
+            state: ChatMessageState.received,
+            receiptPending: true,
+          ),
         );
+        await _write(updated.withMessages(messages));
         return true;
       });
 

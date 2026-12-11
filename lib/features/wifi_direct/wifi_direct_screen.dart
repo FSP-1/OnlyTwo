@@ -92,6 +92,11 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
                       onPressed: _model.busy ? null : _model.disconnect,
                       child: const Text('Desconectar'),
                     ),
+                  if (widget.privateChat && _model.phase == _Phase.ready)
+                    OutlinedButton(
+                      onPressed: _model.busy ? null : _model.synchronize,
+                      child: const Text('Sincronizar'),
+                    ),
                 ],
               ),
               if (_model.phase == _Phase.discovering) ...[
@@ -296,12 +301,7 @@ class _WifiDirectViewModel extends ChangeNotifier {
     String text,
   ) => _perform('Preparando el mensaje cifrado…', () async {
     final epoch = _connectionEpoch;
-    Future<void> submit(String wire) async {
-      if (_disposed || phase != _Phase.ready || epoch != _connectionEpoch) {
-        throw const TransportException('La conexión cambió antes de enviar.');
-      }
-      await _channel.invokeMethod<void>('send', wire);
-    }
+    Future<void> submit(String wire) => _submit(epoch, wire);
 
     final chat = _chat;
     if (chat == null) {
@@ -311,6 +311,21 @@ class _WifiDirectViewModel extends ChangeNotifier {
     }
     return 'OnlyTwo escribió el mensaje en la conexión. Comprueba el texto en el otro móvil.';
   });
+
+  Future<void> _submit(int epoch, String frame) async {
+    if (_disposed || phase != _Phase.ready || epoch != _connectionEpoch) {
+      throw const TransportException('La conexión cambió antes de enviar.');
+    }
+    await _channel.invokeMethod<void>('send', frame);
+  }
+
+  Future<bool> synchronize() =>
+      _perform('Sincronizando por Wi-Fi Direct…', () async {
+        final epoch = _connectionEpoch;
+        return PrivateChatController.syncStatus(
+          await _chat!.synchronize((frame) => _submit(epoch, frame)),
+        );
+      });
 
   Future<bool> _perform(
     String pending,

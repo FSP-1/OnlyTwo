@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/foundation.dart';
 
 import '../pairing/pairing_repository.dart';
@@ -38,6 +40,54 @@ class PrivateChatController extends ChangeNotifier {
     } finally {
       if (!_disposed) await refresh();
     }
+  }
+
+  Future<({int sent, int skipped})> synchronize(
+    Future<void> Function(String) submit,
+  ) async {
+    final history = await _repository.loadChat();
+    final pending = [
+      ...history.where((message) => message.incoming && message.needsSync),
+      ...history.where((message) => !message.incoming && message.needsSync),
+    ];
+    var sent = 0;
+    var skipped = 0;
+    try {
+      for (final message in pending) {
+        if (_disposed) break;
+        final frame = await _repository.prepareChatRetry(
+          _transport,
+          message.id,
+        );
+        if (frame == null) {
+          if (!message.incoming &&
+              utf8.encode(message.text).length > maxTextBytes) {
+            skipped++;
+          }
+          continue;
+        }
+        if (_disposed) break;
+        await submit(frame);
+        if (message.incoming) {
+          await _repository.confirmChatReceiptSubmission(message.id);
+        } else {
+          await _repository.confirmChatSubmission(message.id);
+        }
+        sent++;
+      }
+      return (sent: sent, skipped: skipped);
+    } finally {
+      if (!_disposed) await refresh();
+    }
+  }
+
+  static String syncStatus(({int sent, int skipped}) result) {
+    if (result.skipped > 0) {
+      return 'Se enviaron ${result.sent} tramas. ${result.skipped} mensajes requieren un transporte con mayor capacidad.';
+    }
+    return result.sent == 0
+        ? 'No hay mensajes ni acuses pendientes.'
+        : 'Tramas enviadas: ${result.sent}.';
   }
 
   @override
