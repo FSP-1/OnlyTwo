@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../core/communication/encrypted_transport_frame.dart';
 import '../chat/chat_message.dart';
+import '../couple/couple_activity.dart';
 import '../identity/local_identity_repository.dart';
 import 'pairing_protocol.dart';
 
@@ -49,6 +50,7 @@ typedef CoupleSummary = ({
   DateTime? linkedAt,
   int pendingMessages,
   int archivedRelationships,
+  CoupleActivity activity,
 });
 
 class PairingRepository {
@@ -96,6 +98,7 @@ class PairingRepository {
           .where((message) => !message.incoming && message.needsSync)
           .length,
       archivedRelationships: state.archives.length,
+      activity: state.activity,
     );
   });
 
@@ -296,10 +299,114 @@ class PairingRepository {
     await _write(state.withMessages(messages));
   });
 
+  Future<CoupleActivity> loadCoupleActivity() =>
+      _serial(() async => (await _current()).activity);
+
+  Future<void> setMood(CoupleMood mood) => _setCoupleEvent(mood.index);
+
+  Future<void> setChatReaction(String id, CoupleReaction reaction) =>
+      _setCoupleEvent(reaction.index, target: id);
+
+  Future<void> _setCoupleEvent(int value, {String? target}) =>
+      _serial(() async {
+        final state = await _current();
+        if (state.session?.active != true) {
+          throw const TransportException(
+            'Vincula los móviles para compartir un cambio.',
+          );
+        }
+        if (target != null &&
+            !state.messages.any(
+              (message) => message.id == target && message.incoming,
+            )) {
+          throw const TransportException(
+            'Puedes reaccionar a mensajes recibidos en este vínculo.',
+          );
+        }
+        final previous = state.activity.own[target ?? '']?.event;
+        if ((previous?.value ?? 0) == value) return;
+        if (previous?.revision == 0xffffffff) {
+          throw const TransportException('Este cambio agotó su contador.');
+        }
+        final event = CoupleEvent(
+          id: const Uuid().v4(),
+          revision: (previous?.revision ?? 0) + 1,
+          value: value,
+          target: target,
+        );
+        await _write(
+          state.withActivity(
+            state.activity.set(event, incoming: false, pending: true),
+          ),
+        );
+      });
+
+  Future<String?> prepareCoupleRetry(
+    ChatTransport transport,
+    String id, {
+    required bool incoming,
+  }) => _serial(() async {
+    final state = await _current();
+    if (state.session?.active != true) return null;
+    final entries = incoming ? state.activity.peer : state.activity.own;
+    final entry = entries.values
+        .where((entry) => entry.event.id == id)
+        .firstOrNull;
+    if (entry == null || !entry.pending) return null;
+    final bytes = incoming
+        ? ChatPayload(id, '').encodeReceipt()
+        : entry.event.encode();
+    final prepared = await _prepareFrame(state, transport.encryption, bytes);
+    await _write(prepared.state);
+    return prepared.frame;
+  });
+
+  Future<void> confirmCoupleReceiptSubmission(String id) => _serial(() async {
+    final state = await _current();
+    final entry = state.activity.peer.values
+        .where((entry) => entry.event.id == id)
+        .firstOrNull;
+    if (state.session?.active != true || entry == null || !entry.pending) {
+      return;
+    }
+    await _write(
+      state.withActivity(
+        state.activity.set(entry.event, incoming: true, pending: false),
+      ),
+    );
+  });
+
+  Future<bool> _acceptCoupleEvent(_Lifecycle updated, List<int> bytes) async {
+    final event = CoupleEvent.decode(bytes);
+    if (event == null) return false;
+    final target = event.target;
+    if (target != null &&
+        !updated.messages.any(
+          (message) => message.id == target && !message.incoming,
+        )) {
+      return false;
+    }
+    final previous = updated.activity.peer[event.scope]?.event;
+    final previousRevision = previous?.revision ?? 0;
+    final changed = event.revision > previousRevision;
+    final sameEvent =
+        previous?.revision == event.revision &&
+        previous?.id == event.id &&
+        previous?.value == event.value;
+    final activity = changed || sameEvent
+        ? updated.activity.set(event, incoming: true, pending: true)
+        : updated.activity;
+    await _write(updated.withActivity(activity));
+    return changed;
+  }
+
   Future<bool> acceptChatMessage(ChatTransport transport, String wire) =>
       _serial(() async {
         final received = await _readFrame(wire, transport.encryption);
         if (received == null) return false;
+        if (CoupleEvent.matches(received.bytes)) {
+          return _acceptCoupleEvent(received.state, received.bytes);
+        }
         final payload = ChatPayload.decode(received.bytes);
         if (payload == null) return false;
         final updated = received.state;
@@ -308,6 +415,18 @@ class PairingRepository {
           (message) => message.id == payload.id,
         );
         if (payload.isReceipt) {
+          final activity = updated.activity;
+          final entry = activity.own.values
+              .where((entry) => entry.event.id == payload.id)
+              .firstOrNull;
+          if (entry != null) {
+            await _write(
+              updated.withActivity(
+                activity.set(entry.event, incoming: false, pending: false),
+              ),
+            );
+            return entry.pending;
+          }
           if (index < 0 || messages[index].incoming) return false;
           final changed = messages[index].state != ChatMessageState.delivered;
           messages[index] = messages[index].update(ChatMessageState.delivered);
@@ -777,6 +896,7 @@ class _Lifecycle {
     this.archives = const [],
     this.counters = const {},
     this.messages = const [],
+    this.activity = const CoupleActivity(),
   });
 
   factory _Lifecycle.decode(String stored) {
@@ -795,6 +915,9 @@ class _Lifecycle {
         messages: (data as Map<String, dynamic>).containsKey('chat')
             ? ChatMessage.decodeHistory(data['chat'])
             : const [],
+        activity: data.containsKey('activity')
+            ? CoupleActivity.decode(data['activity'])
+            : const CoupleActivity(),
         counters: {
           for (final transport in EncryptedTransport.values)
             if (data.containsKey(transport.name))
@@ -810,6 +933,7 @@ class _Lifecycle {
 
   final Map<EncryptedTransport, TransportCounters> counters;
   final List<ChatMessage> messages;
+  final CoupleActivity activity;
 
   TransportCounters countersFor(EncryptedTransport transport) =>
       counters[transport] ?? TransportCounters.empty;
@@ -823,6 +947,7 @@ class _Lifecycle {
       archives: archives,
       counters: sameActiveSession ? counters : const {},
       messages: sameActiveSession ? messages : const [],
+      activity: sameActiveSession ? activity : const CoupleActivity(),
     );
   }
 
@@ -834,6 +959,7 @@ class _Lifecycle {
     archives: archives,
     counters: {...counters, transport: state},
     messages: messages,
+    activity: activity,
   );
 
   _Lifecycle withMessages(List<ChatMessage> messages) => _Lifecycle(
@@ -841,9 +967,20 @@ class _Lifecycle {
     archives: archives,
     counters: counters,
     messages: messages,
+    activity: activity,
+  );
+
+  _Lifecycle withActivity(CoupleActivity activity) => _Lifecycle(
+    session: session,
+    archives: archives,
+    counters: counters,
+    messages: messages,
+    activity: activity,
   );
 
   String encode() => jsonEncode({
+    if (session?.active == true && !activity.isEmpty)
+      'activity': activity.encode(),
     'version': 2,
     'session': session?.toJson(),
     if (session?.active == true)

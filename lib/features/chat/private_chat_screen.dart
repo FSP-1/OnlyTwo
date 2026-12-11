@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../bluetooth/bluetooth_screen.dart';
+import '../couple/couple_activity.dart';
 import '../encrypted_sms/encrypted_sms_screen.dart';
 import '../pairing/pairing_repository.dart';
 import '../wifi_direct/wifi_direct_screen.dart';
@@ -18,7 +19,10 @@ class PrivateChatScreen extends StatefulWidget {
 }
 
 class _PrivateChatScreenState extends State<PrivateChatScreen> {
-  late Future<({bool active, List<ChatMessage> messages})> _chat = _load();
+  late Future<
+    ({bool active, List<ChatMessage> messages, CoupleActivity activity})
+  >
+  _chat = _load();
   final _draft = TextEditingController();
   bool _saving = false;
   String? _queueStatus;
@@ -53,10 +57,16 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
     super.dispose();
   }
 
-  Future<({bool active, List<ChatMessage> messages})> _load() async {
+  Future<({bool active, List<ChatMessage> messages, CoupleActivity activity})>
+  _load() async {
     final view = await widget.repository.load();
     final messages = await widget.repository.loadChat();
-    return (active: view.stage == PairingStage.active, messages: messages);
+    final activity = await widget.repository.loadCoupleActivity();
+    return (
+      active: view.stage == PairingStage.active,
+      messages: messages,
+      activity: activity,
+    );
   }
 
   Future<void> _open(Widget transport) async {
@@ -96,7 +106,14 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
                   'Vincula los móviles en OnlyTwo para iniciar el chat.',
                 )
               else ...[
-                ChatHistory(messages: chat!.messages),
+                ChatHistory(
+                  messages: chat!.messages,
+                  activity: chat.activity,
+                  onReaction: (id, reaction) async {
+                    await widget.repository.setChatReaction(id, reaction);
+                    if (mounted) _reload();
+                  },
+                ),
                 const SizedBox(height: 8),
                 TextField(
                   controller: _draft,

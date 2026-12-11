@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../couple/couple_activity.dart';
 import '../identity/local_identity_repository.dart';
 import '../pairing/pairing_repository.dart';
 
@@ -59,6 +60,40 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) _refresh();
+  }
+
+  Future<void> _chooseMood(CoupleMood current) async {
+    final choice = await showModalBottomSheet<CoupleMood>(
+      context: context,
+      showDragHandle: true,
+      builder: (context) => SafeArea(
+        child: ListView(
+          shrinkWrap: true,
+          children: [
+            for (final mood in CoupleMood.values)
+              ListTile(
+                leading: mood == CoupleMood.none
+                    ? const Icon(Icons.do_not_disturb_on_outlined)
+                    : Text(mood.emoji),
+                title: Text(mood.label),
+                selected: mood == current,
+                onTap: () => Navigator.pop(context, mood),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || choice == null || choice == current) return;
+    try {
+      await widget.repository.setMood(choice);
+      if (mounted) await _refresh();
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('No se pudo guardar el estado.')),
+        );
+      }
+    }
   }
 
   @override
@@ -194,6 +229,13 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
             ),
           ),
         ),
+        if (active) ...[
+          const SizedBox(height: 16),
+          _MoodCard(
+            activity: summary.activity,
+            onEdit: () => _chooseMood(summary.activity.ownMood),
+          ),
+        ],
         if (active || summary.archivedRelationships > 0) ...[
           const SizedBox(height: 20),
           LayoutBuilder(
@@ -240,6 +282,47 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
       ],
     );
   }
+}
+
+class _MoodCard extends StatelessWidget {
+  const _MoodCard({required this.activity, required this.onEdit});
+
+  final CoupleActivity activity;
+  final VoidCallback onEdit;
+
+  String _label(CoupleMood mood) => mood == CoupleMood.none
+      ? 'Sin compartir'
+      : '${mood.emoji}  ${mood.label}';
+
+  @override
+  Widget build(BuildContext context) => Card(
+    margin: EdgeInsets.zero,
+    child: Padding(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Text('Cómo estamos', style: Theme.of(context).textTheme.titleMedium),
+          const SizedBox(height: 8),
+          Text('Mi estado · ${_label(activity.ownMood)}'),
+          const SizedBox(height: 4),
+          Text('Mi pareja · ${_label(activity.peerMood)}'),
+          if (activity.ownMoodPending) ...[
+            const SizedBox(height: 8),
+            const Text('Pendiente de sincronizar desde el chat.'),
+          ],
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerLeft,
+            child: OutlinedButton(
+              onPressed: onEdit,
+              child: const Text('Editar mi estado'),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 class _Shortcut extends StatelessWidget {

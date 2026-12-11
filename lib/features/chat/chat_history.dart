@@ -1,17 +1,29 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../couple/couple_activity.dart';
 import 'chat_message.dart';
 import 'private_chat_controller.dart';
 
 class ChatHistory extends StatelessWidget {
-  const ChatHistory({super.key, required this.messages});
+  const ChatHistory({
+    super.key,
+    required this.messages,
+    this.activity = const CoupleActivity(),
+    this.onReaction,
+  });
 
   static Widget live(PrivateChatController controller) => ListenableBuilder(
     listenable: controller,
-    builder: (context, _) => ChatHistory(messages: controller.messages),
+    builder: (context, _) => ChatHistory(
+      messages: controller.messages,
+      activity: controller.activity,
+      onReaction: controller.react,
+    ),
   );
 
   final List<ChatMessage> messages;
+  final CoupleActivity activity;
+  final Future<void> Function(String, CoupleReaction)? onReaction;
 
   @override
   Widget build(BuildContext context) {
@@ -25,7 +37,17 @@ class ChatHistory extends StatelessWidget {
         separatorBuilder: (_, _) => const SizedBox(height: 8),
         itemBuilder: (context, index) {
           final message = messages[messages.length - 1 - index];
-          return _Bubble(message: message);
+          final react = onReaction;
+          return _Bubble(
+            message: message,
+            reaction: activity.reactionFor(
+              message.id,
+              incoming: message.incoming,
+            ),
+            onReaction: react != null && message.incoming
+                ? (reaction) => react(message.id, reaction)
+                : null,
+          );
         },
       ),
     );
@@ -33,9 +55,15 @@ class ChatHistory extends StatelessWidget {
 }
 
 class _Bubble extends StatelessWidget {
-  const _Bubble({required this.message});
+  const _Bubble({
+    required this.message,
+    required this.reaction,
+    this.onReaction,
+  });
 
   final ChatMessage message;
+  final CoupleReaction reaction;
+  final Future<void> Function(CoupleReaction)? onReaction;
 
   @override
   Widget build(BuildContext context) {
@@ -74,6 +102,41 @@ class _Bubble extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SelectableText(message.text),
+                if (onReaction != null)
+                  PopupMenuButton<CoupleReaction>(
+                    tooltip: 'Reaccionar',
+                    icon: reaction == CoupleReaction.none
+                        ? const Icon(Icons.add_reaction_outlined, size: 20)
+                        : Text(reaction.emoji, semanticsLabel: reaction.label),
+                    onSelected: (choice) async {
+                      try {
+                        await onReaction!(choice);
+                      } catch (_) {
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('No se pudo guardar la reacción.'),
+                            ),
+                          );
+                        }
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      for (final choice in CoupleReaction.values)
+                        if (choice != CoupleReaction.none ||
+                            reaction != CoupleReaction.none)
+                          PopupMenuItem(
+                            value: choice,
+                            child: Text(
+                              choice == CoupleReaction.none
+                                  ? choice.label
+                                  : '${choice.emoji}  ${choice.label}',
+                            ),
+                          ),
+                    ],
+                  )
+                else if (reaction != CoupleReaction.none)
+                  Text(reaction.emoji, semanticsLabel: reaction.label),
                 const SizedBox(height: 4),
                 Text(
                   '$date $time · $status',

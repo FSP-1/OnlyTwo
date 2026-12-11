@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 
+import '../couple/couple_activity.dart';
 import '../pairing/pairing_repository.dart';
 import 'chat_message.dart';
 
@@ -12,14 +13,22 @@ class PrivateChatController extends ChangeNotifier {
   final ChatTransport _transport;
   bool _disposed = false;
   List<ChatMessage> messages = const [];
+  CoupleActivity activity = const CoupleActivity();
 
   int get maxTextBytes => _transport.maxTextBytes;
 
   Future<void> refresh() async {
     final history = await _repository.loadChat();
+    final updates = await _repository.loadCoupleActivity();
     if (_disposed) return;
     messages = history;
+    activity = updates;
     notifyListeners();
+  }
+
+  Future<void> react(String id, CoupleReaction reaction) async {
+    await _repository.setChatReaction(id, reaction);
+    await refresh();
   }
 
   Future<void> receive(String frame) async {
@@ -75,6 +84,29 @@ class PrivateChatController extends ChangeNotifier {
         }
         sent++;
       }
+      if (!_disposed) {
+        final activity = await _repository.loadCoupleActivity();
+        final pendingEvents = [
+          for (final entry in activity.peer.values)
+            if (entry.pending) (id: entry.event.id, incoming: true),
+          for (final entry in activity.own.values)
+            if (entry.pending) (id: entry.event.id, incoming: false),
+        ];
+        for (final entry in pendingEvents) {
+          if (_disposed) break;
+          final frame = await _repository.prepareCoupleRetry(
+            _transport,
+            entry.id,
+            incoming: entry.incoming,
+          );
+          if (frame == null || _disposed) continue;
+          await submit(frame);
+          if (entry.incoming) {
+            await _repository.confirmCoupleReceiptSubmission(entry.id);
+          }
+          sent++;
+        }
+      }
       return (sent: sent, skipped: skipped);
     } finally {
       if (!_disposed) await refresh();
@@ -86,7 +118,7 @@ class PrivateChatController extends ChangeNotifier {
       return 'Se enviaron ${result.sent} tramas. ${result.skipped} mensajes requieren un transporte con mayor capacidad.';
     }
     return result.sent == 0
-        ? 'No hay mensajes ni acuses pendientes.'
+        ? 'No hay cambios pendientes.'
         : 'Tramas enviadas: ${result.sent}.';
   }
 
