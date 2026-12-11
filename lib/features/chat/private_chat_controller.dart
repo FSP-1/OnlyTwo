@@ -51,7 +51,7 @@ class PrivateChatController extends ChangeNotifier {
     }
   }
 
-  Future<({int sent, int skipped})> synchronize(
+  Future<({int sent, int skipped, bool albumHeld})> synchronize(
     Future<void> Function(String) submit,
   ) async {
     final history = await _repository.loadChat();
@@ -61,6 +61,7 @@ class PrivateChatController extends ChangeNotifier {
     ];
     var sent = 0;
     var skipped = 0;
+    var albumHeld = false;
     try {
       for (final message in pending) {
         if (_disposed) break;
@@ -86,11 +87,20 @@ class PrivateChatController extends ChangeNotifier {
       }
       if (!_disposed) {
         final activity = await _repository.loadCoupleActivity();
+        final sms = _transport == ChatTransport.sms;
+        albumHeld =
+            sms &&
+            [
+              ...activity.peer.values,
+              ...activity.own.values,
+            ].any((entry) => entry.pending && entry.event.isAlbum);
         final pendingEvents = [
           for (final entry in activity.peer.values)
-            if (entry.pending) (id: entry.event.id, incoming: true),
+            if (entry.pending && !(sms && entry.event.isAlbum))
+              (id: entry.event.id, incoming: true),
           for (final entry in activity.own.values)
-            if (entry.pending) (id: entry.event.id, incoming: false),
+            if (entry.pending && !(sms && entry.event.isAlbum))
+              (id: entry.event.id, incoming: false),
         ];
         for (final entry in pendingEvents) {
           if (_disposed) break;
@@ -107,13 +117,23 @@ class PrivateChatController extends ChangeNotifier {
           sent++;
         }
       }
-      return (sent: sent, skipped: skipped);
+      return (sent: sent, skipped: skipped, albumHeld: albumHeld);
     } finally {
       if (!_disposed) await refresh();
     }
   }
 
-  static String syncStatus(({int sent, int skipped}) result) {
+  static String syncStatus(({int sent, int skipped, bool albumHeld}) result) {
+    if (result.albumHeld) {
+      final status = syncStatus((
+        sent: result.sent,
+        skipped: result.skipped,
+        albumHeld: false,
+      ));
+      const album =
+          'Los recuerdos pendientes requieren Bluetooth o Wi-Fi Direct.';
+      return result.sent == 0 && result.skipped == 0 ? album : '$status $album';
+    }
     if (result.skipped > 0) {
       return 'Se enviaron ${result.sent} tramas. ${result.skipped} mensajes requieren un transporte con mayor capacidad.';
     }

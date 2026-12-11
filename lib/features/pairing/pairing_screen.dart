@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../album/shared_album_screen.dart';
 import '../chat/chat_history.dart';
 import 'pairing_repository.dart';
 
@@ -251,6 +252,15 @@ class _PairingScreenState extends State<PairingScreen> {
         const SizedBox(height: 8),
         const Text('Instalación anterior'),
         SelectableText(archive.peerId),
+        if (archive.photos.isNotEmpty)
+          TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) => ArchivedAlbumScreen(photos: archive.photos),
+              ),
+            ),
+            child: const Text('Ver álbum archivado'),
+          ),
         if (archive.messages.isNotEmpty) ...[
           const SizedBox(height: 8),
           ChatHistory(messages: archive.messages),

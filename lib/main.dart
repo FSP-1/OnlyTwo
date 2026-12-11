@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'features/album/shared_album_screen.dart';
 import 'features/calendar/shared_calendar_screen.dart';
 import 'features/chat/private_chat_screen.dart';
 import 'features/home/couple_home_screen.dart';
@@ -43,6 +44,15 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
     });
   }
 
+  Future<void> _openAlbum() async {
+    final useChat = await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (_) => SharedAlbumScreen(repository: _pairing),
+      ),
+    );
+    if (mounted && useChat == true) _select(_Section.chat);
+  }
+
   Future<void> _openCalendar() async {
     final useChat = await Navigator.of(context).push(
       MaterialPageRoute<bool>(
@@ -61,6 +71,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
         onChat: () => _select(_Section.chat),
         onCouple: () => _select(_Section.couple),
         onCalendar: _openCalendar,
+        onAlbum: _openAlbum,
       ),
       _Section.chat => PrivateChatScreen(repository: _pairing),
       _Section.couple => PairingScreen(repository: _pairing),

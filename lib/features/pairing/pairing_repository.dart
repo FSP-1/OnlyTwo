@@ -1,11 +1,13 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/communication/encrypted_transport_frame.dart';
+import '../album/album_photo.dart';
 import '../calendar/shared_calendar_event.dart';
 import '../chat/chat_message.dart';
 import '../couple/couple_activity.dart';
@@ -303,6 +305,79 @@ class PairingRepository {
   Future<CoupleActivity> loadCoupleActivity() =>
       _serial(() async => (await _current()).activity);
 
+  Future<({bool active, List<AlbumPhoto> photos, int pending})> loadAlbum() =>
+      _serial(() async {
+        final state = await _current();
+        final pending = {
+          for (final entry in state.activity.own.values)
+            if (entry.pending && entry.event.isAlbum) entry.event.target,
+        };
+        return (
+          active: state.session?.active == true,
+          photos: state.activity.albumPhotos(),
+          pending: pending.length,
+        );
+      });
+
+  Future<void> addAlbumPhoto(
+    List<int> image,
+    String description,
+  ) => _serial(() async {
+    final state = await _current();
+    if (state.session?.active != true) {
+      throw const TransportException('Vincula los móviles para usar el álbum.');
+    }
+    final caption = description.trim();
+    if (utf8.encode(caption).length > maxAlbumCaptionBytes) {
+      throw const TransportException('El pie de foto supera los 80 bytes.');
+    }
+    if (!AlbumPhoto.supportsImage(image)) {
+      throw const TransportException(
+        'La foto no tiene el formato o tamaño admitido.',
+      );
+    }
+    final photo = AlbumPhoto(
+      id: const Uuid().v4(),
+      image: Uint8List.fromList(image),
+      caption: caption,
+      createdAt: _clock().toLocal(),
+      incoming: false,
+    );
+    final blob = photo.encode();
+    final count = (blob.length + albumPartBytes - 1) ~/ albumPartBytes;
+    var activity = state.activity;
+    for (var index = 0; index < count; index++) {
+      final start = index * albumPartBytes;
+      final event = CoupleEvent.album(
+        id: const Uuid().v4(),
+        target: photo.id,
+        albumPart: AlbumPart(
+          index: index,
+          total: count,
+          bytes: blob.sublist(start, min(start + albumPartBytes, blob.length)),
+        ),
+      );
+      activity = activity.set(event, incoming: false, pending: true);
+    }
+    await _write(state.withActivity(activity));
+  });
+
+  Future<void> removeAlbumPhoto(String id) => _serial(() async {
+    final state = await _current();
+    if (state.session?.active != true ||
+        state.activity.albumPhoto(id, incoming: false) == null) {
+      throw const TransportException(
+        'Solo puedes quitar fotos propias del álbum activo.',
+      );
+    }
+    final event = CoupleEvent.album(id: const Uuid().v4(), target: id);
+    await _write(
+      state.withActivity(
+        state.activity.removeAlbumPhoto(event, incoming: false),
+      ),
+    );
+  });
+
   Future<({bool active, List<SharedCalendarEvent> events, int pending})>
   loadCalendar() => _serial(() async {
     final state = await _current();
@@ -427,6 +502,7 @@ class PairingRepository {
         .where((entry) => entry.event.id == id)
         .firstOrNull;
     if (entry == null || !entry.pending) return null;
+    if (entry.event.isAlbum && transport == ChatTransport.sms) return null;
     final bytes = incoming
         ? ChatPayload(id, '').encodeReceipt()
         : entry.event.encode();
@@ -450,9 +526,52 @@ class PairingRepository {
     );
   });
 
-  Future<bool> _acceptCoupleEvent(_Lifecycle updated, List<int> bytes) async {
+  Future<bool> _acceptAlbumEvent(_Lifecycle updated, CoupleEvent event) async {
+    final activity = updated.activity;
+    final id = event.target!;
+    final previous = activity.peer[event.scope]?.event;
+    final part = event.albumPart;
+    if (part != null && activity.albumRemoved(id, incoming: true)) return false;
+    if (previous != null) {
+      if (previous.id != event.id ||
+          base64Encode(previous.encode()) != base64Encode(event.encode())) {
+        return false;
+      }
+      await _write(
+        updated.withActivity(
+          activity.set(previous, incoming: true, pending: true),
+        ),
+      );
+      return false;
+    }
+    if (part == null) {
+      await _write(
+        updated.withActivity(activity.removeAlbumPhoto(event, incoming: true)),
+      );
+      return true;
+    }
+    final existing = activity.albumParts(id, incoming: true);
+    if (existing.isNotEmpty && existing.first.total != part.total) return false;
+    final changed = activity.set(event, incoming: true, pending: true);
+    final complete = existing.length + 1 == part.total;
+    if (complete && changed.albumPhoto(id, incoming: true) == null) {
+      return false;
+    }
+    await _write(updated.withActivity(changed));
+    return complete;
+  }
+
+  Future<bool> _acceptCoupleEvent(
+    _Lifecycle updated,
+    List<int> bytes,
+    ChatTransport transport,
+  ) async {
     final event = CoupleEvent.decode(bytes);
     if (event == null) return false;
+    if (event.isAlbum) {
+      if (transport == ChatTransport.sms) return false;
+      return _acceptAlbumEvent(updated, event);
+    }
     final target = event.target;
     if (!event.isCalendar &&
         target != null &&
@@ -487,7 +606,7 @@ class PairingRepository {
         final received = await _readFrame(wire, transport.encryption);
         if (received == null) return false;
         if (CoupleEvent.matches(received.bytes)) {
-          return _acceptCoupleEvent(received.state, received.bytes);
+          return _acceptCoupleEvent(received.state, received.bytes, transport);
         }
         final payload = ChatPayload.decode(received.bytes);
         if (payload == null) return false;
@@ -635,6 +754,7 @@ class PairingRepository {
       relationshipId: current.invite.sessionId,
       peerId: current.peer!.installationId,
       messages: state.messages,
+      photos: state.activity.albumPhotos(),
       endedAt: _now,
       noticeContext: local ? await current.response!.packet.digest() : null,
     );
@@ -931,6 +1051,7 @@ class ArchivedRelationship {
     required this._endedAt,
     required this._noticeContext,
     required this.messages,
+    required this.photos,
   });
 
   factory ArchivedRelationship._decode(Object? data) {
@@ -948,6 +1069,13 @@ class ArchivedRelationship {
         messages: data.containsKey('chat')
             ? ChatMessage.decodeHistory(data['chat'])
             : const [],
+        photos: switch (data['photos']) {
+          null => const [],
+          List<Object?> items => List.unmodifiable(
+            items.map(AlbumPhoto.restore),
+          ),
+          _ => throw const FormatException('Invalid archived album'),
+        },
       );
     }
     throw const FormatException('Invalid archived relationship');
@@ -958,6 +1086,7 @@ class ArchivedRelationship {
   final int _endedAt;
   final String? _noticeContext;
   final List<ChatMessage> messages;
+  final List<AlbumPhoto> photos;
 
   DateTime get endedAt => DateTime.fromMillisecondsSinceEpoch(_endedAt);
   bool get endedLocally => _noticeContext != null;
@@ -967,6 +1096,8 @@ class ArchivedRelationship {
     'peerId': peerId,
     'endedAt': _endedAt,
     'noticeContext': _noticeContext,
+    if (photos.isNotEmpty)
+      'photos': photos.map((photo) => photo.stored()).toList(),
     if (messages.isNotEmpty)
       'chat': messages.map((message) => message.encode()).toList(),
   };
