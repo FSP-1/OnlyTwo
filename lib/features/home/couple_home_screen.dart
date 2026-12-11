@@ -1,0 +1,379 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../identity/local_identity_repository.dart';
+import '../pairing/pairing_repository.dart';
+
+class CoupleHomeScreen extends StatefulWidget {
+  const CoupleHomeScreen({
+    super.key,
+    required this.identity,
+    required this.repository,
+    required this.onChat,
+    required this.onCouple,
+    this.clock = DateTime.now,
+  });
+
+  final LocalIdentityRepository identity;
+  final PairingRepository repository;
+  final VoidCallback onChat;
+  final VoidCallback onCouple;
+  final DateTime Function() clock;
+
+  @override
+  State<CoupleHomeScreen> createState() => _CoupleHomeScreenState();
+}
+
+class _CoupleHomeScreenState extends State<CoupleHomeScreen>
+    with WidgetsBindingObserver {
+  late Future<CoupleSummary> _summary = _load();
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  Future<CoupleSummary> _load() async {
+    await widget.identity.load();
+    return widget.repository.loadCoupleSummary();
+  }
+
+  Future<void> _refresh() async {
+    final load = _load();
+    setState(() {
+      _summary = load;
+    });
+    try {
+      await load;
+    } catch (_) {
+      // The FutureBuilder presents the error and recovery action.
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && mounted) _refresh();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: const Color(0xFFFFF8F7),
+    appBar: AppBar(
+      backgroundColor: const Color(0xFFFFF8F7),
+      title: Text(
+        'OnlyTwo',
+        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+          color: const Color(0xFF472638),
+          fontWeight: FontWeight.w800,
+          letterSpacing: -.6,
+        ),
+      ),
+    ),
+    body: SafeArea(
+      child: FutureBuilder<CoupleSummary>(
+        future: _summary,
+        builder: (context, snapshot) => RefreshIndicator(
+          onRefresh: _refresh,
+          child: ListView(
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
+            children: [
+              Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 620),
+                  child: _content(context, snapshot),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+  );
+
+  Widget _content(BuildContext context, AsyncSnapshot<CoupleSummary> snapshot) {
+    final summary = snapshot.data;
+    if (snapshot.connectionState == ConnectionState.waiting &&
+        summary == null) {
+      return const LinearProgressIndicator();
+    }
+    if (snapshot.hasError || summary == null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('No se pudo cargar el inicio de pareja.'),
+          const SizedBox(height: 8),
+          OutlinedButton(onPressed: _refresh, child: const Text('Reintentar')),
+        ],
+      );
+    }
+    final active = summary.stage == PairingStage.active;
+    final pairing = summary.stage != PairingStage.idle && !active;
+    final linkedAt = summary.linkedAt;
+    final days = linkedAt == null ? null : _daysSince(linkedAt, widget.clock());
+    final theme = Theme.of(context);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: const LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [Color(0xFFFBE4EB), Color(0xFFF3EBF6), Color(0xFFFFEFEA)],
+            ),
+            borderRadius: BorderRadius.circular(28),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
+            child: Column(
+              children: [
+                const _CoupleEmblem(),
+                const SizedBox(height: 16),
+                Text(
+                  'Nuestro espacio',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    fontWeight: FontWeight.w800,
+                    color: const Color(0xFF392330),
+                    letterSpacing: -.8,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                if (active && linkedAt != null && days != null) ...[
+                  Text(
+                    days == 1 ? '1 día de vínculo' : '$days días de vínculo',
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.headlineSmall?.copyWith(
+                      color: const Color(0xFF8F3359),
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Desde el ${_spanishDate(linkedAt)}',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Color(0xFF634A57)),
+                  ),
+                ] else ...[
+                  Text(
+                    active
+                        ? 'Vínculo activo'
+                        : pairing
+                        ? 'Vinculación en curso'
+                        : 'Preparad vuestro espacio',
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(color: Color(0xFF634A57)),
+                  ),
+                  if (active) ...[
+                    const SizedBox(height: 4),
+                    const Text(
+                      'Fecha de vinculación no disponible.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(color: Color(0xFF634A57)),
+                    ),
+                  ] else ...[
+                    const SizedBox(height: 16),
+                    FilledButton(
+                      onPressed: widget.onCouple,
+                      child: Text(
+                        pairing
+                            ? 'Continuar vinculación'
+                            : 'Vincular dispositivos',
+                      ),
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (active || summary.archivedRelationships > 0) ...[
+          const SizedBox(height: 20),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final width = active && constraints.maxWidth >= 320
+                  ? (constraints.maxWidth - 12) / 2
+                  : constraints.maxWidth;
+              return Wrap(
+                spacing: 12,
+                runSpacing: 12,
+                children: [
+                  if (active)
+                    SizedBox(
+                      width: width,
+                      child: _Shortcut(
+                        icon: Icons.chat_bubble_outline_rounded,
+                        title: 'Chat privado',
+                        detail: switch (summary.pendingMessages) {
+                          0 => 'Vuestra conversación',
+                          1 => '1 mensaje pendiente',
+                          final count => '$count mensajes pendientes',
+                        },
+                        onTap: widget.onChat,
+                      ),
+                    ),
+                  SizedBox(
+                    width: width,
+                    child: _Shortcut(
+                      icon: Icons.favorite_border_rounded,
+                      title: active
+                          ? 'Nuestro vínculo'
+                          : 'Relaciones archivadas',
+                      detail: active
+                          ? 'Vinculación e historial'
+                          : 'Consultar historial',
+                      onTap: widget.onCouple,
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _Shortcut extends StatelessWidget {
+  const _Shortcut({
+    required this.icon,
+    required this.title,
+    required this.detail,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String title;
+  final String detail;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Colors.white,
+    shape: RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(20),
+      side: const BorderSide(color: Color(0xFFF1E2E8)),
+    ),
+    clipBehavior: Clip.antiAlias,
+    child: InkWell(
+      onTap: onTap,
+      child: Container(
+        constraints: const BoxConstraints(minHeight: 128),
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: const Color(0xFFFBEAF1),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.all(8),
+                child: Icon(icon, size: 20, color: const Color(0xFF963C61)),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              style: Theme.of(context).textTheme.titleSmall
+                  ?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            const SizedBox(height: 3),
+            Text(
+              detail,
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: const Color(0xFF604B55)),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+}
+
+class _CoupleEmblem extends StatelessWidget {
+  const _CoupleEmblem();
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      width: 118,
+      height: 72,
+      child: Stack(
+        children: const [
+          Positioned(
+            left: 7,
+            child: CircleAvatar(
+              radius: 29,
+              backgroundColor: Color(0xFFDEA4B9),
+              child: Icon(
+                Icons.person_rounded,
+                color: Color(0xFFFFF7F9),
+                size: 35,
+              ),
+            ),
+          ),
+          Positioned(
+            right: 7,
+            child: CircleAvatar(
+              radius: 29,
+              backgroundColor: Color(0xFFC9B0CB),
+              child: Icon(
+                Icons.person_rounded,
+                color: Color(0xFFFFF7F9),
+                size: 35,
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 0,
+            left: 44,
+            child: Icon(
+              Icons.favorite_rounded,
+              size: 30,
+              color: Color(0xFFAC5276),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
+}
+
+int _daysSince(DateTime linkedAt, DateTime now) {
+  DateTime day(DateTime value) {
+    final local = value.toLocal();
+    return DateTime.utc(local.year, local.month, local.day);
+  }
+
+  final days = day(now).difference(day(linkedAt)).inDays;
+  return days < 0 ? 0 : days;
+}
+
+String _spanishDate(DateTime date) {
+  const months = [
+    'enero',
+    'febrero',
+    'marzo',
+    'abril',
+    'mayo',
+    'junio',
+    'julio',
+    'agosto',
+    'septiembre',
+    'octubre',
+    'noviembre',
+    'diciembre',
+  ];
+  final local = date.toLocal();
+  return '${local.day} de ${months[local.month - 1]} de ${local.year}';
+}

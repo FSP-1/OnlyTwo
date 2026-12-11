@@ -44,6 +44,13 @@ class PairingView {
   final List<ArchivedRelationship> archives;
 }
 
+typedef CoupleSummary = ({
+  PairingStage stage,
+  DateTime? linkedAt,
+  int pendingMessages,
+  int archivedRelationships,
+});
+
 class PairingRepository {
   PairingRepository({
     required this._identity,
@@ -71,6 +78,26 @@ class PairingRepository {
   }
 
   Future<PairingView> load() => _serial(() async => _view(await _current()));
+
+  Future<CoupleSummary> loadCoupleSummary() => _serial(() async {
+    final state = await _current();
+    final session = state.session;
+    final stage = switch (session) {
+      null => PairingStage.idle,
+      _Session(active: true) => PairingStage.active,
+      _Session(response: null) => PairingStage.waitingForResponse,
+      _Session(proof: null) => PairingStage.verify,
+      _ => PairingStage.awaitingConfirmation,
+    };
+    return (
+      stage: stage,
+      linkedAt: session?.linkedAt,
+      pendingMessages: state.messages
+          .where((message) => !message.incoming && message.needsSync)
+          .length,
+      archivedRelationships: state.archives.length,
+    );
+  });
 
   Future<PairingView> begin() => _serial(() async {
     final state = await _current();
@@ -489,6 +516,7 @@ class PairingRepository {
       role: current.role,
       proof: current.proof,
       relationshipKey: await secrets.relationshipKey(),
+      linkedAt: _clock().toLocal(),
     );
   }
 
@@ -609,6 +637,7 @@ class _Session {
     this.seed,
     this.proof,
     this.relationshipKey,
+    this.linkedAt,
   });
 
   factory _Session.decode(Object? data) {
@@ -641,6 +670,15 @@ class _Session {
         seed: seedBytes,
         proof: proof == null ? null : PairingPacket.parse(proof),
         relationshipKey: key,
+        linkedAt: switch (data['linkedAt']) {
+          null => null,
+          int timestamp when key != null => DateTime.fromMillisecondsSinceEpoch(
+            timestamp,
+          ),
+          _ => throw const FormatException(
+            'Invalid relationship activation date',
+          ),
+        },
       );
     }
     throw const FormatException('Invalid pairing state');
@@ -652,6 +690,7 @@ class _Session {
   final List<int>? seed;
   final PairingPacket? proof;
   final String? relationshipKey;
+  final DateTime? linkedAt;
 
   bool get active => relationshipKey != null;
   PairingOffer get self => role == PairingRole.inviter ? invite : response!;
@@ -680,6 +719,7 @@ class _Session {
     'ephemeralSeed': seed == null ? null : base64Encode(seed!),
     'proof': proof?.token,
     'relationshipKey': relationshipKey,
+    if (linkedAt != null) 'linkedAt': linkedAt!.millisecondsSinceEpoch,
   };
 }
 

@@ -11,16 +11,22 @@ import '../wifi_direct/wifi_direct_screen.dart';
 import 'local_identity_repository.dart';
 
 class LocalProfileScreen extends StatefulWidget {
-  const LocalProfileScreen({super.key});
+  const LocalProfileScreen({
+    super.key,
+    required this.identity,
+    required this.pairing,
+  });
+
+  final LocalIdentityRepository identity;
+  final PairingRepository pairing;
 
   @override
   State<LocalProfileScreen> createState() => _LocalProfileScreenState();
 }
 
 class _LocalProfileScreenState extends State<LocalProfileScreen> {
-  final _identity = LocalIdentityRepository();
-  late final _model = _LocalProfileViewModel(_identity);
-  late final _pairing = PairingRepository(identity: _identity);
+  late final _model = _LocalProfileViewModel(widget.identity);
+  PairingRepository get _pairing => widget.pairing;
   final _name = TextEditingController();
   final _form = GlobalKey<FormState>();
 
