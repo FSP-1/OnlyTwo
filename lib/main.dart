@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import 'features/calendar/shared_calendar_screen.dart';
 import 'features/chat/private_chat_screen.dart';
 import 'features/home/couple_home_screen.dart';
 import 'features/identity/local_identity_repository.dart';
@@ -42,6 +43,15 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
     });
   }
 
+  Future<void> _openCalendar() async {
+    final useChat = await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (_) => SharedCalendarScreen(repository: _pairing),
+      ),
+    );
+    if (mounted && useChat == true) _select(_Section.chat);
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     body: switch (_section) {
@@ -50,6 +60,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
         repository: _pairing,
         onChat: () => _select(_Section.chat),
         onCouple: () => _select(_Section.couple),
+        onCalendar: _openCalendar,
       ),
       _Section.chat => PrivateChatScreen(repository: _pairing),
       _Section.couple => PairingScreen(repository: _pairing),

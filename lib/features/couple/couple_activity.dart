@@ -3,6 +3,8 @@ import 'dart:typed_data';
 
 import 'package:uuid/uuid.dart';
 
+import '../calendar/shared_calendar_event.dart';
+
 enum CoupleMood {
   none('Sin estado', ''),
   happy('De buen ánimo', '😊'),
@@ -33,11 +35,21 @@ class CoupleEvent {
     required this.revision,
     required this.value,
     this.target,
-  });
+  }) : isCalendar = false,
+       details = null;
+
+  const CoupleEvent.calendar({
+    required this.id,
+    required this.revision,
+    required String this.target,
+    this.details,
+  }) : isCalendar = true,
+       value = details == null ? 0 : 1;
 
   static const _marker = 0xff;
   static const _moodType = 1;
   static const _reactionType = 2;
+  static const _calendarType = 3;
   static const _headerLength = 23;
   static const _uuidLength = 16;
 
@@ -46,7 +58,12 @@ class CoupleEvent {
   final int value;
   final String? target;
 
-  String get scope => target ?? '';
+  final bool isCalendar;
+  final CalendarDetails? details;
+
+  static String calendarScope(String id) => 'calendar:$id';
+
+  String get scope => isCalendar ? calendarScope(target!) : target ?? '';
   CoupleMood get mood => CoupleMood.values[value];
   CoupleReaction get reaction => CoupleReaction.values[value];
 
@@ -80,23 +97,59 @@ class CoupleEvent {
           value: value,
           target: Uuid.unparse(bytes, offset: _headerLength),
         );
+      case _calendarType
+          when bytes.length >= _headerLength + _uuidLength &&
+              _isUuid(bytes, _headerLength):
+        final dataOffset = _headerLength + _uuidLength;
+        CalendarDetails? details;
+        if (value == 1 && bytes.length > dataOffset + 4) {
+          final packedDay = ByteData.sublistView(Uint8List.fromList(bytes))
+              .getUint32(dataOffset);
+          details = CalendarDetails.fromWire(
+            packedDay,
+            bytes.sublist(dataOffset + 4),
+          );
+          if (details == null) return null;
+        } else if (value != 0 || bytes.length != dataOffset) {
+          return null;
+        }
+        return CoupleEvent.calendar(
+          id: Uuid.unparse(bytes),
+          revision: revision,
+          target: Uuid.unparse(bytes, offset: _headerLength),
+          details: details,
+        );
       default:
         return null;
     }
   }
 
   Uint8List encode() {
-    final message = target;
+    final targetId = target;
+    final calendar = details;
+    final title = calendar == null
+        ? const <int>[]
+        : utf8.encode(calendar.title);
+    final dataOffset = _headerLength + (targetId == null ? 0 : _uuidLength);
     final bytes = Uint8List(
-      _headerLength + (message == null ? 0 : _uuidLength),
+      dataOffset + (calendar == null ? 0 : 4 + title.length),
     );
     bytes.setRange(0, _uuidLength, Uuid.parse(id));
     bytes[16] = _marker;
-    bytes[17] = message == null ? _moodType : _reactionType;
-    ByteData.sublistView(bytes).setUint32(18, revision);
+    bytes[17] = isCalendar
+        ? _calendarType
+        : targetId == null
+        ? _moodType
+        : _reactionType;
+    final numbers = ByteData.sublistView(bytes);
+    numbers.setUint32(18, revision);
     bytes[22] = value;
-    if (message != null) {
-      bytes.setRange(_headerLength, bytes.length, Uuid.parse(message));
+    if (targetId != null) {
+      bytes.setRange(_headerLength, dataOffset, Uuid.parse(targetId));
+    }
+    if (calendar != null) {
+      numbers.setUint32(dataOffset, calendar.packedDay);
+      bytes.setRange(dataOffset + 4, bytes.length, title);
     }
     return bytes;
   }
@@ -142,6 +195,37 @@ class CoupleActivity {
 
   CoupleReaction reactionFor(String id, {required bool incoming}) =>
       (incoming ? own : peer)[id]?.event.reaction ?? CoupleReaction.none;
+
+  CoupleEvent? calendarEvent(String id, {required bool ownWinsTie}) {
+    final scope = CoupleEvent.calendarScope(id);
+    final local = own[scope]?.event;
+    final remote = peer[scope]?.event;
+    if (local == null) return remote;
+    if (remote == null) return local;
+    if (local.details == null && remote.details != null) return local;
+    if (remote.details == null && local.details != null) return remote;
+    if (local.revision == remote.revision) return ownWinsTie ? local : remote;
+    return local.revision > remote.revision ? local : remote;
+  }
+
+  List<SharedCalendarEvent> calendarEvents({required bool ownWinsTie}) {
+    final ids = {
+      for (final entry in [...own.values, ...peer.values])
+        if (entry.event.isCalendar) entry.event.target!,
+    };
+    final events = <SharedCalendarEvent>[];
+    for (final id in ids) {
+      final details = calendarEvent(id, ownWinsTie: ownWinsTie)?.details;
+      if (details != null) events.add(SharedCalendarEvent(id, details));
+    }
+    events.sort((left, right) {
+      final byDay = left.details.day.compareTo(right.details.day);
+      if (byDay != 0) return byDay;
+      final byTitle = left.details.title.compareTo(right.details.title);
+      return byTitle == 0 ? left.id.compareTo(right.id) : byTitle;
+    });
+    return List.unmodifiable(events);
+  }
 
   CoupleActivity set(
     CoupleEvent event, {

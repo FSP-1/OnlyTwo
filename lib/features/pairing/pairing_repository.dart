@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/communication/encrypted_transport_frame.dart';
+import '../calendar/shared_calendar_event.dart';
 import '../chat/chat_message.dart';
 import '../couple/couple_activity.dart';
 import '../identity/local_identity_repository.dart';
@@ -302,6 +303,79 @@ class PairingRepository {
   Future<CoupleActivity> loadCoupleActivity() =>
       _serial(() async => (await _current()).activity);
 
+  Future<({bool active, List<SharedCalendarEvent> events, int pending})>
+  loadCalendar() => _serial(() async {
+    final state = await _current();
+    final session = state.session;
+    if (session?.active != true) {
+      return (active: false, events: const <SharedCalendarEvent>[], pending: 0);
+    }
+    return (
+      active: true,
+      events: state.activity.calendarEvents(
+        ownWinsTie: session!.role == PairingRole.inviter,
+      ),
+      pending: state.activity.own.values
+          .where((entry) => entry.pending && entry.event.isCalendar)
+          .length,
+    );
+  });
+
+  Future<void> saveCalendarEvent(
+    DateTime day,
+    String text, {
+    String? id,
+  }) async {
+    final civilDay = CalendarDetails.civilDay(day);
+    final title = text.trim();
+    if (civilDay.year < 1 || civilDay.year > 9999) {
+      throw const TransportException('La fecha no es válida.');
+    }
+    if (title.isEmpty || utf8.encode(title).length > maxCalendarTitleBytes) {
+      throw const TransportException(
+        'Escribe un título de entre 1 y 26 bytes.',
+      );
+    }
+    await _changeCalendar(id, CalendarDetails(day: civilDay, title: title));
+  }
+
+  Future<void> deleteCalendarEvent(String id) => _changeCalendar(id, null);
+
+  Future<void> _changeCalendar(
+    String? id,
+    CalendarDetails? details,
+  ) => _serial(() async {
+    final state = await _current();
+    final session = state.session;
+    if (session == null || !session.active) {
+      throw const TransportException(
+        'Vincula los móviles para usar el calendario.',
+      );
+    }
+    final target = id ?? const Uuid().v4();
+    final previous = state.activity.calendarEvent(
+      target,
+      ownWinsTie: session.role == PairingRole.inviter,
+    );
+    if (id != null && previous?.details == null) {
+      throw const TransportException('Esta cita ya no está en el calendario.');
+    }
+    if (previous?.revision == 0xffffffff) {
+      throw const TransportException('Esta cita agotó su contador de cambios.');
+    }
+    final event = CoupleEvent.calendar(
+      id: const Uuid().v4(),
+      target: target,
+      revision: (previous?.revision ?? 0) + 1,
+      details: details,
+    );
+    await _write(
+      state.withActivity(
+        state.activity.set(event, incoming: false, pending: true),
+      ),
+    );
+  });
+
   Future<void> setMood(CoupleMood mood) => _setCoupleEvent(mood.index);
 
   Future<void> setChatReaction(String id, CoupleReaction reaction) =>
@@ -380,7 +454,8 @@ class PairingRepository {
     final event = CoupleEvent.decode(bytes);
     if (event == null) return false;
     final target = event.target;
-    if (target != null &&
+    if (!event.isCalendar &&
+        target != null &&
         !updated.messages.any(
           (message) => message.id == target && !message.incoming,
         )) {
@@ -388,11 +463,18 @@ class PairingRepository {
     }
     final previous = updated.activity.peer[event.scope]?.event;
     final previousRevision = previous?.revision ?? 0;
-    final changed = event.revision > previousRevision;
+    final wouldRestoreCalendarEvent =
+        previous?.isCalendar == true &&
+        previous?.details == null &&
+        event.details != null;
+    final changed =
+        !wouldRestoreCalendarEvent && event.revision > previousRevision;
     final sameEvent =
         previous?.revision == event.revision &&
         previous?.id == event.id &&
-        previous?.value == event.value;
+        previous?.value == event.value &&
+        previous?.details?.packedDay == event.details?.packedDay &&
+        previous?.details?.title == event.details?.title;
     final activity = changed || sameEvent
         ? updated.activity.set(event, incoming: true, pending: true)
         : updated.activity;

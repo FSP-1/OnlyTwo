@@ -11,6 +11,7 @@ class CoupleHomeScreen extends StatefulWidget {
     required this.repository,
     required this.onChat,
     required this.onCouple,
+    this.onCalendar,
     this.clock = DateTime.now,
   });
 
@@ -18,6 +19,7 @@ class CoupleHomeScreen extends StatefulWidget {
   final PairingRepository repository;
   final VoidCallback onChat;
   final VoidCallback onCouple;
+  final VoidCallback? onCalendar;
   final DateTime Function() clock;
 
   @override
@@ -261,8 +263,20 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                         onTap: widget.onChat,
                       ),
                     ),
+                  if (active && widget.onCalendar != null)
+                    SizedBox(
+                      width: width,
+                      child: _Shortcut(
+                        icon: Icons.calendar_month_outlined,
+                        title: 'Calendario',
+                        detail: 'Vuestras citas',
+                        onTap: widget.onCalendar!,
+                      ),
+                    ),
                   SizedBox(
-                    width: width,
+                    width: widget.onCalendar == null
+                        ? width
+                        : constraints.maxWidth,
                     child: _Shortcut(
                       icon: Icons.favorite_border_rounded,
                       title: active
