@@ -4,5 +4,5 @@ Desde **Ajustes → Apariencia**, cada persona puede elegir el diseño predeterm
 
 - Los cambios se aplican al guardar cada selección y se conservan al reiniciar.
 - Retro usa marcos pixelados, botones angulares y la tipografía Press Start 2P incluida en la aplicación. Soft UI usa formas redondeadas, relieve y sombras suaves.
-- El icono facilitado en assets identifica OnlyTwo en Inicio, en Apariencia y en el lanzador de Android.
+- El icono facilitado en assets identifica OnlyTwo en el lanzador de Android.
 - La personalización funciona sin conexión. La hoja de ruta de la fase 4 adopta esta Spec 019.

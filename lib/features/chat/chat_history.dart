@@ -1,5 +1,8 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../appearance/appearance_settings.dart';
+import '../appearance/onlytwo_theme.dart';
+import '../appearance/retro_icon.dart';
 import '../couple/couple_activity.dart';
 import 'chat_message.dart';
 import 'private_chat_controller.dart';
@@ -69,7 +72,13 @@ class _ReactionBadge extends StatelessWidget {
     child: Align(
       alignment: Alignment.centerRight,
       child: reaction == CoupleReaction.none
-          ? const Icon(Icons.add_reaction_outlined, size: 18)
+          ? (VisualStyle.of(context) == AppearanceStyle.retro
+                ? RetroIcon(
+                    RetroGlyph.reaction,
+                    color: Theme.of(context).colorScheme.onSurface,
+                    size: 18,
+                  )
+                : const Icon(Icons.add_reaction_outlined, size: 18))
           : Text(reaction.emoji, semanticsLabel: reaction.label),
     ),
   );
@@ -89,6 +98,11 @@ class _Bubble extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final retro = VisualStyle.of(context) == AppearanceStyle.retro;
+    final colors = theme.colorScheme;
+    final fill = message.incoming
+        ? colors.surfaceContainerHigh
+        : colors.primaryContainer;
     final localizations = MaterialLocalizations.of(context);
     final date = localizations.formatCompactDate(message.localTime);
     final time = localizations.formatTimeOfDay(
@@ -111,12 +125,20 @@ class _Bubble extends StatelessWidget {
             ? Alignment.centerLeft
             : Alignment.centerRight,
         child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: message.incoming
-                ? theme.colorScheme.surfaceContainerHigh
-                : theme.colorScheme.primaryContainer,
-            borderRadius: BorderRadius.circular(14),
-          ),
+          decoration: retro
+              ? ShapeDecoration(
+                  color: fill,
+                  shape: PixelBorder(
+                    side: BorderSide(
+                      color: message.incoming ? colors.outline : colors.primary,
+                      width: 2,
+                    ),
+                  ),
+                )
+              : BoxDecoration(
+                  color: fill,
+                  borderRadius: BorderRadius.circular(14),
+                ),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             child: Column(
@@ -130,7 +152,16 @@ class _Bubble extends StatelessWidget {
                         padding: const EdgeInsets.only(top: 4, right: 6),
                         child: Text(
                           '$date $time · $status',
-                          style: theme.textTheme.labelSmall,
+                          style: retro
+                              ? theme.textTheme.labelSmall?.copyWith(
+                                  fontFamily: pixelFont,
+                                  fontSize: 8,
+                                  height: 1.65,
+                                  color: message.incoming
+                                      ? colors.onSurface
+                                      : colors.onPrimaryContainer,
+                                )
+                              : theme.textTheme.labelSmall,
                         ),
                       ),
                     ),

@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../appearance/appearance_settings.dart';
 import '../appearance/onlytwo_theme.dart';
+import '../appearance/retro_icon.dart';
 import '../couple/couple_activity.dart';
 import '../identity/local_identity_repository.dart';
 import '../pairing/pairing_repository.dart';
@@ -163,21 +164,20 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
     final linkedAt = summary.linkedAt;
     final days = linkedAt == null ? null : _daysSince(linkedAt, widget.clock());
     final theme = Theme.of(context);
+    final classic =
+        VisualStyle.of(context) == AppearanceStyle.standard &&
+        theme.brightness == Brightness.light &&
+        theme.colorScheme.primary == _classicPrimary;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         AppearancePanel(
           featured: true,
+          featuredGradient: classic ? _classicCoupleGradient : null,
           padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
           child: Column(
             children: [
-              Image.asset(
-                brandIconAsset,
-                width: 76,
-                height: 76,
-                filterQuality: FilterQuality.medium,
-                excludeFromSemantics: true,
-              ),
+              const _CoupleEmblem(),
               const SizedBox(height: 16),
               Text(
                 'Nuestro espacio',
@@ -259,6 +259,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                       width: width,
                       child: _Shortcut(
                         icon: Icons.chat_bubble_outline_rounded,
+                        retroGlyph: RetroGlyph.chat,
                         title: 'Chat privado',
                         detail: switch (summary.pendingMessages) {
                           0 => 'Vuestra conversación',
@@ -273,6 +274,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                       width: width,
                       child: _Shortcut(
                         icon: Icons.calendar_month_outlined,
+                        retroGlyph: RetroGlyph.calendar,
                         title: 'Calendario',
                         detail: 'Vuestras citas',
                         onTap: widget.onCalendar!,
@@ -283,6 +285,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                       width: width,
                       child: _Shortcut(
                         icon: Icons.menu_book_outlined,
+                        retroGlyph: RetroGlyph.journal,
                         title: 'Diario',
                         detail: 'Vuestras entradas',
                         onTap: widget.onJournal!,
@@ -293,6 +296,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                       width: width,
                       child: _Shortcut(
                         icon: Icons.flag_outlined,
+                        retroGlyph: RetroGlyph.flag,
                         title: 'Metas',
                         detail: 'Vuestra lista de deseos',
                         onTap: widget.onGoals!,
@@ -303,6 +307,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                       width: width,
                       child: _Shortcut(
                         icon: Icons.timeline,
+                        retroGlyph: RetroGlyph.timeline,
                         title: 'Línea del tiempo',
                         detail: 'Vuestra historia',
                         onTap: widget.onTimeline!,
@@ -313,6 +318,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                       width: width,
                       child: _Shortcut(
                         icon: Icons.photo_library_outlined,
+                        retroGlyph: RetroGlyph.photo,
                         title: 'Recuerdos',
                         detail: 'Vuestro álbum de fotos',
                         onTap: widget.onAlbum!,
@@ -327,6 +333,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                         : constraints.maxWidth,
                     child: _Shortcut(
                       icon: Icons.favorite_border_rounded,
+                      retroGlyph: RetroGlyph.heart,
                       title: active
                           ? 'Nuestro vínculo'
                           : 'Relaciones archivadas',
@@ -407,12 +414,14 @@ class _MoodCard extends StatelessWidget {
 class _Shortcut extends StatelessWidget {
   const _Shortcut({
     required this.icon,
+    required this.retroGlyph,
     required this.title,
     required this.detail,
     required this.onTap,
   });
 
   final IconData icon;
+  final RetroGlyph retroGlyph;
   final String title;
   final String detail;
   final VoidCallback onTap;
@@ -421,6 +430,7 @@ class _Shortcut extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final retro = VisualStyle.of(context) == AppearanceStyle.retro;
     return AppearancePanel(
       padding: const EdgeInsets.all(14),
       onTap: onTap,
@@ -432,20 +442,23 @@ class _Shortcut extends StatelessWidget {
             DecoratedBox(
               decoration: BoxDecoration(
                 color: colors.primaryContainer,
-                borderRadius: BorderRadius.circular(
-                  VisualStyle.of(context) == AppearanceStyle.retro ? 0 : 12,
-                ),
+                borderRadius: BorderRadius.circular(retro ? 0 : 12),
               ),
               child: Padding(
                 padding: const EdgeInsets.all(8),
-                child: Icon(icon, size: 20, color: colors.onPrimaryContainer),
+                child: retro
+                    ? RetroIcon(retroGlyph, color: colors.onPrimaryContainer)
+                    : Icon(icon, size: 20, color: colors.onPrimaryContainer),
               ),
             ),
             const SizedBox(height: 8),
             Text(
               title,
               style: theme.textTheme.titleSmall?.copyWith(
-                fontWeight: FontWeight.w700,
+                fontFamily: retro ? pixelFont : null,
+                fontSize: retro ? 10 : null,
+                height: retro ? 1.65 : null,
+                fontWeight: retro ? FontWeight.normal : FontWeight.w700,
               ),
             ),
             const SizedBox(height: 3),
@@ -460,6 +473,64 @@ class _Shortcut extends StatelessWidget {
       ),
     );
   }
+}
+
+final _classicPrimary = ColorScheme.fromSeed(
+  seedColor: AppearanceSettings.defaultSeed,
+).primary;
+const _classicCoupleGradient = LinearGradient(
+  begin: Alignment.topLeft,
+  end: Alignment.bottomRight,
+  colors: [Color(0xFFFBE4EB), Color(0xFFF3EBF6), Color(0xFFFFEFEA)],
+);
+
+class _CoupleEmblem extends StatelessWidget {
+  const _CoupleEmblem();
+
+  @override
+  Widget build(BuildContext context) => ExcludeSemantics(
+    child: SizedBox(
+      width: 118,
+      height: 72,
+      child: Stack(
+        children: const [
+          Positioned(
+            left: 7,
+            child: CircleAvatar(
+              radius: 29,
+              backgroundColor: Color(0xFFDEA4B9),
+              child: Icon(
+                Icons.person_rounded,
+                color: Color(0xFFFFF7F9),
+                size: 35,
+              ),
+            ),
+          ),
+          Positioned(
+            right: 7,
+            child: CircleAvatar(
+              radius: 29,
+              backgroundColor: Color(0xFFC9B0CB),
+              child: Icon(
+                Icons.person_rounded,
+                color: Color(0xFFFFF7F9),
+                size: 35,
+              ),
+            ),
+          ),
+          Positioned(
+            bottom: 0,
+            left: 44,
+            child: Icon(
+              Icons.favorite_rounded,
+              size: 30,
+              color: Color(0xFFAC5276),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }
 
 int _daysSince(DateTime linkedAt, DateTime now) {

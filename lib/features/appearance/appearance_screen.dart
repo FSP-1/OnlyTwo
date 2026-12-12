@@ -63,25 +63,12 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
             AppearancePanel(
               featured: true,
               padding: const EdgeInsets.all(20),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Image.asset(
-                    brandIconAsset,
-                    width: 56,
-                    height: 56,
-                    filterQuality: FilterQuality.medium,
-                  ),
-                  const SizedBox(width: 16),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('OnlyTwo', style: typography.headlineSmall),
-                        const SizedBox(height: 4),
-                        Text(current.style.label, style: typography.bodyMedium),
-                      ],
-                    ),
-                  ),
+                  Text('OnlyTwo', style: typography.headlineSmall),
+                  const SizedBox(height: 4),
+                  Text(current.style.label, style: typography.bodyMedium),
                 ],
               ),
             ),

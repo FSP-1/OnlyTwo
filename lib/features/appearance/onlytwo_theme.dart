@@ -8,7 +8,6 @@ import 'package:nes_ui/nes_ui.dart' as nes;
 
 import 'appearance_settings.dart';
 
-const brandIconAsset = 'assets/branding/Icon_OnlyTwo.png';
 const pixelFont = 'Press Start 2P';
 
 class VisualStyle extends ThemeExtension<VisualStyle> {
@@ -122,12 +121,14 @@ class AppearancePanel extends StatelessWidget {
     super.key,
     required this.child,
     this.featured = false,
+    this.featuredGradient,
     this.padding = const EdgeInsets.all(16),
     this.onTap,
   });
 
   final Widget child;
   final bool featured;
+  final Gradient? featuredGradient;
   final EdgeInsets padding;
   final VoidCallback? onTap;
 
@@ -174,13 +175,15 @@ class AppearancePanel extends StatelessWidget {
     return DecoratedBox(
       decoration: BoxDecoration(
         color: background,
-        gradient: featured
-            ? LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [colors.primaryContainer, background],
-              )
-            : null,
+        gradient:
+            featuredGradient ??
+            (featured
+                ? LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [colors.primaryContainer, background],
+                  )
+                : null),
         borderRadius: radius,
         border: Border.all(color: colors.outlineVariant),
         boxShadow: soft

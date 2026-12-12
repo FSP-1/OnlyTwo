@@ -59,76 +59,64 @@ void main() {
     );
   });
 
-  testWidgets(
-    'changes style, palette and mode from Ajustes and shows the supplied icon',
-    (tester) async {
-      tester.view.physicalSize = const Size(385, 800);
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.resetPhysicalSize);
-      addTearDown(tester.view.resetDevicePixelRatio);
+  testWidgets('changes style, palette and mode from Ajustes', (tester) async {
+    tester.view.physicalSize = const Size(385, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(const OnlyTwoApp());
-      await tester.pumpAndSettle();
-      expect(
-        tester
-            .widgetList<Image>(find.byType(Image))
-            .any(
-              (widget) =>
-                  widget.image is AssetImage &&
-                  (widget.image as AssetImage).assetName == brandIconAsset,
-            ),
-        isTrue,
-      );
-      await tester.tap(find.text('Ajustes'));
-      await tester.pumpAndSettle();
-      final appearance = find.text('Apariencia');
+    await tester.pumpWidget(const OnlyTwoApp());
+    await tester.pumpAndSettle();
+    expect(find.byType(Image), findsNothing);
+    await tester.tap(find.text('Ajustes'));
+    await tester.pumpAndSettle();
+    final appearance = find.text('Apariencia');
+    await tester.scrollUntilVisible(
+      appearance,
+      120,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.tap(appearance);
+    await tester.pumpAndSettle();
+
+    Future<void> tapVisible(Finder finder) async {
       await tester.scrollUntilVisible(
-        appearance,
-        120,
+        finder,
+        100,
         scrollable: find.byType(Scrollable).first,
       );
-      await tester.tap(appearance);
+      await tester.tap(finder);
       await tester.pumpAndSettle();
+    }
 
-      Future<void> tapVisible(Finder finder) async {
-        await tester.scrollUntilVisible(
-          finder,
-          100,
-          scrollable: find.byType(Scrollable).first,
-        );
-        await tester.tap(finder);
-        await tester.pumpAndSettle();
-      }
-
-      ThemeData visibleTheme() =>
-          Theme.of(tester.element(find.byType(AppearanceScreen)));
-      await tapVisible(find.byKey(const ValueKey(AppearanceStyle.retro)));
-      expect(
-        visibleTheme().extension<VisualStyle>()!.style,
-        AppearanceStyle.retro,
-      );
-      expect(visibleTheme().textTheme.titleLarge?.fontFamily, pixelFont);
-      expect(tester.takeException(), isNull);
-      await tapVisible(find.text('Oscuro'));
-      expect(visibleTheme().brightness, Brightness.dark);
-      await tapVisible(find.text('Color personalizado'));
-      await tester.enterText(find.byType(TextField), '148451');
-      await tester.pump();
-      await tester.tap(find.text('Aplicar color'));
-      await tester.pumpAndSettle();
-      final expected = buildOnlyTwoTheme(
-        const AppearanceSettings(seed: Color(0xff148451)),
-        Brightness.dark,
-      );
-      expect(visibleTheme().colorScheme.primary, expected.colorScheme.primary);
-      await tapVisible(find.byKey(const ValueKey(AppearanceStyle.soft)));
-      expect(
-        visibleTheme().extension<VisualStyle>()!.style,
-        AppearanceStyle.soft,
-      );
-      expect(visibleTheme().brightness, Brightness.dark);
-      expect(visibleTheme().colorScheme.primary, expected.colorScheme.primary);
-      expect(tester.takeException(), isNull);
-    },
-  );
+    ThemeData visibleTheme() =>
+        Theme.of(tester.element(find.byType(AppearanceScreen)));
+    await tapVisible(find.byKey(const ValueKey(AppearanceStyle.retro)));
+    expect(
+      visibleTheme().extension<VisualStyle>()!.style,
+      AppearanceStyle.retro,
+    );
+    expect(visibleTheme().textTheme.titleLarge?.fontFamily, pixelFont);
+    expect(tester.takeException(), isNull);
+    await tapVisible(find.text('Oscuro'));
+    expect(visibleTheme().brightness, Brightness.dark);
+    await tapVisible(find.text('Color personalizado'));
+    await tester.enterText(find.byType(TextField), '148451');
+    await tester.pump();
+    await tester.tap(find.text('Aplicar color'));
+    await tester.pumpAndSettle();
+    final expected = buildOnlyTwoTheme(
+      const AppearanceSettings(seed: Color(0xff148451)),
+      Brightness.dark,
+    );
+    expect(visibleTheme().colorScheme.primary, expected.colorScheme.primary);
+    await tapVisible(find.byKey(const ValueKey(AppearanceStyle.soft)));
+    expect(
+      visibleTheme().extension<VisualStyle>()!.style,
+      AppearanceStyle.soft,
+    );
+    expect(visibleTheme().brightness, Brightness.dark);
+    expect(visibleTheme().colorScheme.primary, expected.colorScheme.primary);
+    expect(tester.takeException(), isNull);
+  });
 }

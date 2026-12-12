@@ -6,4 +6,6 @@
 - [x] Verificar la actualización desde Metas sin abrir el chat y compactar las reacciones recibidas.
 - [x] Contar caracteres y recolocar las reacciones.
 - [x] Ejecutar pruebas específicas y análisis.
+- [x] Recuperar el emblema de «Nuestro espacio» y reservar el icono para el lanzador.
+- [x] Aplicar y verificar los detalles Retro en el chat y en los accesos de Inicio.
 - [ ] Probar SMS, Bluetooth y Wi-Fi Direct en ambos sentidos con dos Android reales.

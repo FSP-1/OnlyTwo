@@ -5,4 +5,6 @@
 - El botón y la reacción aparecen dentro de la esquina inferior derecha de la burbuja, junto a la hora. Una reacción ocupa la misma altura en mensajes enviados y recibidos.
 - En una sesión de transporte, las pantallas compartidas conservan el indicador de cambios pendientes y permiten seguir trabajando ahí mismo. La vista abierta refleja los datos recibidos y los acuses sin salir de ella ni pulsar Sincronizar.
 - Un transporte listo reintenta el trabajo elegible cada 3 segundos cuando hay actividad en la app. Tras 10 segundos sin interacción ni cambios que requieran sincronizar, cesan los reintentos. Otra interacción, cambio sincronizable o conexión disponible puede reactivarlos. La cola vacía y la desconexión detienen los envíos automáticos.
+- «Nuestro espacio» conserva el emblema de dos personas y un corazón. El icono de la aplicación se usa en el lanzador de Android.
+- En Retro, las burbujas del chat usan bordes escalonados, los indicadores de hora y entrega usan tipografía pixelada y los accesos del Inicio tienen iconos de píxeles.
 - SMS no vuelve a enviar automáticamente un mensaje aceptado por Android mientras espera el acuse. Cada SMS puede tener coste. La selección se mantiene mientras la app sigue abierta.
