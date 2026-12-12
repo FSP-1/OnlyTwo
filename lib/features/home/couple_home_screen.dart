@@ -14,6 +14,7 @@ class CoupleHomeScreen extends StatefulWidget {
     this.onCalendar,
     this.onAlbum,
     this.onJournal,
+    this.onGoals,
     this.clock = DateTime.now,
   });
 
@@ -24,6 +25,7 @@ class CoupleHomeScreen extends StatefulWidget {
   final VoidCallback? onCalendar;
   final VoidCallback? onAlbum;
   final VoidCallback? onJournal;
+  final VoidCallback? onGoals;
   final DateTime Function() clock;
 
   @override
@@ -285,6 +287,16 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                         title: 'Diario',
                         detail: 'Vuestras entradas',
                         onTap: widget.onJournal!,
+                      ),
+                    ),
+                  if (active && widget.onGoals != null)
+                    SizedBox(
+                      width: width,
+                      child: _Shortcut(
+                        icon: Icons.flag_outlined,
+                        title: 'Metas',
+                        detail: 'Vuestra lista de deseos',
+                        onTap: widget.onGoals!,
                       ),
                     ),
                   if (active && widget.onAlbum != null)

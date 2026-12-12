@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'features/album/shared_album_screen.dart';
 import 'features/calendar/shared_calendar_screen.dart';
 import 'features/chat/private_chat_screen.dart';
+import 'features/goals/shared_goals_screen.dart';
 import 'features/home/couple_home_screen.dart';
 import 'features/identity/local_identity_repository.dart';
 import 'features/identity/local_profile_screen.dart';
@@ -45,6 +46,15 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
     });
   }
 
+  Future<void> _openGoals() async {
+    final useChat = await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (_) => SharedGoalsScreen(repository: _pairing),
+      ),
+    );
+    if (mounted && useChat == true) _select(_Section.chat);
+  }
+
   Future<void> _openJournal() async {
     final useChat = await Navigator.of(context).push(
       MaterialPageRoute<bool>(
@@ -83,6 +93,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
         onCalendar: _openCalendar,
         onAlbum: _openAlbum,
         onJournal: _openJournal,
+        onGoals: _openGoals,
       ),
       _Section.chat => PrivateChatScreen(repository: _pairing),
       _Section.couple => PairingScreen(repository: _pairing),

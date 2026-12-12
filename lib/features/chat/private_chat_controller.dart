@@ -51,7 +51,9 @@ class PrivateChatController extends ChangeNotifier {
     }
   }
 
-  Future<({int sent, int skipped, bool albumHeld, bool journalHeld})>
+  Future<
+    ({int sent, int skipped, bool albumHeld, bool journalHeld, bool goalsHeld})
+  >
   synchronize(Future<void> Function(String) submit) async {
     final history = await _repository.loadChat();
     final pending = [
@@ -62,6 +64,7 @@ class PrivateChatController extends ChangeNotifier {
     var skipped = 0;
     var albumHeld = false;
     var journalHeld = false;
+    var goalsHeld = false;
     try {
       for (final message in pending) {
         if (_disposed) break;
@@ -100,14 +103,18 @@ class PrivateChatController extends ChangeNotifier {
               ...activity.peer.values,
               ...activity.own.values,
             ].any((entry) => entry.pending && entry.event.isJournal);
+        goalsHeld =
+            sms &&
+            [
+              ...activity.peer.values,
+              ...activity.own.values,
+            ].any((entry) => entry.pending && entry.event.isGoal);
         final pendingEvents = [
           for (final entry in activity.peer.values)
-            if (entry.pending &&
-                !(sms && (entry.event.isAlbum || entry.event.isJournal)))
+            if (entry.pending && !(sms && entry.event.requiresNearby))
               (id: entry.event.id, incoming: true),
           for (final entry in activity.own.values)
-            if (entry.pending &&
-                !(sms && (entry.event.isAlbum || entry.event.isJournal)))
+            if (entry.pending && !(sms && entry.event.requiresNearby))
               (id: entry.event.id, incoming: false),
         ];
         for (final entry in pendingEvents) {
@@ -130,6 +137,7 @@ class PrivateChatController extends ChangeNotifier {
         skipped: skipped,
         albumHeld: albumHeld,
         journalHeld: journalHeld,
+        goalsHeld: goalsHeld,
       );
     } finally {
       if (!_disposed) await refresh();
@@ -137,7 +145,8 @@ class PrivateChatController extends ChangeNotifier {
   }
 
   static String syncStatus(
-    ({int sent, int skipped, bool albumHeld, bool journalHeld}) result,
+    ({int sent, int skipped, bool albumHeld, bool journalHeld, bool goalsHeld})
+    result,
   ) {
     final status = [
       if (result.skipped > 0)
@@ -146,6 +155,8 @@ class PrivateChatController extends ChangeNotifier {
         'Tramas enviadas: ${result.sent}.',
       if (result.albumHeld)
         'Los recuerdos pendientes requieren Bluetooth o Wi-Fi Direct.',
+      if (result.goalsHeld)
+        'Las metas pendientes requieren Bluetooth o Wi-Fi Direct.',
       if (result.journalHeld)
         'Las entradas pendientes requieren Bluetooth o Wi-Fi Direct.',
     ];

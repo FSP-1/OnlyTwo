@@ -1,0 +1,246 @@
+import 'dart:convert';
+
+import 'package:material_ui/material_ui.dart';
+
+import '../pairing/pairing_repository.dart';
+import 'shared_goal.dart';
+
+typedef _Goals = ({bool active, List<SharedGoal> goals, int pending});
+
+class SharedGoalsScreen extends StatefulWidget {
+  const SharedGoalsScreen({
+    super.key,
+    required PairingRepository this.repository,
+  }) : archivedGoals = const [];
+
+  const SharedGoalsScreen.archived({super.key, required List<SharedGoal> goals})
+    : repository = null,
+      archivedGoals = goals;
+
+  final PairingRepository? repository;
+  final List<SharedGoal> archivedGoals;
+
+  @override
+  State<SharedGoalsScreen> createState() => _SharedGoalsScreenState();
+}
+
+class _SharedGoalsScreenState extends State<SharedGoalsScreen> {
+  late Future<_Goals>? _goals = widget.repository?.loadGoals();
+  bool _busy = false;
+
+  Future<void> _refresh() async {
+    final future = widget.repository!.loadGoals();
+    setState(() => _goals = future);
+    try {
+      await future;
+    } catch (_) {
+      // The FutureBuilder displays the error and the retry button.
+    }
+  }
+
+  Future<void> _change(Future<void> Function(PairingRepository) action) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await action(widget.repository!);
+      if (mounted) await _refresh();
+    } on TransportException catch (error) {
+      _error(error.message);
+    } catch (_) {
+      _error('No se pudo actualizar la lista de metas.');
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _error(String message) {
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  Future<void> _edit([SharedGoal? goal]) async {
+    var title = goal?.details.title ?? '';
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          final bytes = utf8.encode(title.trim()).length;
+          return AlertDialog(
+            scrollable: true,
+            title: Text(goal == null ? 'Nueva meta' : 'Editar meta'),
+            content: TextFormField(
+              initialValue: title,
+              decoration: InputDecoration(
+                labelText: 'Título',
+                counterText: '$bytes / $maxGoalTitleBytes bytes',
+                errorText: bytes > maxGoalTitleBytes
+                    ? 'El título es demasiado largo.'
+                    : null,
+              ),
+              onChanged: (value) => update(() => title = value),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: bytes == 0 || bytes > maxGoalTitleBytes
+                    ? null
+                    : () => Navigator.pop(context, title),
+                child: const Text('Guardar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    if (mounted && result != null) {
+      await _change((repository) => repository.saveGoal(result, id: goal?.id));
+    }
+  }
+
+  Future<void> _delete(SharedGoal goal) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('¿Borrar la meta?'),
+        content: const Text('El borrado se compartirá al sincronizar.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Borrar'),
+          ),
+        ],
+      ),
+    );
+    if (mounted && confirmed == true) {
+      await _change((repository) => repository.removeGoal(goal.id));
+    }
+  }
+
+  Widget _list(List<SharedGoal> goals, {bool editable = false}) {
+    final pending = goals.where((goal) => !goal.details.completed);
+    final completed = goals.where((goal) => goal.details.completed);
+    return ListView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: const EdgeInsets.all(16),
+      children: [
+        if (goals.isEmpty) const Center(child: Text('Todavía no hay metas.')),
+        if (pending.isNotEmpty) const ListTile(title: Text('Pendientes')),
+        for (final goal in pending) _tile(goal, editable),
+        if (completed.isNotEmpty) const ListTile(title: Text('Completadas')),
+        for (final goal in completed) _tile(goal, editable),
+      ],
+    );
+  }
+
+  Widget _tile(SharedGoal goal, bool editable) => Card(
+    child: ListTile(
+      leading: editable
+          ? Checkbox(
+              value: goal.details.completed,
+              semanticLabel: goal.details.title,
+              onChanged: (value) => _change(
+                (repository) => repository.setGoalCompleted(goal.id, value!),
+              ),
+            )
+          : Icon(
+              goal.details.completed
+                  ? Icons.check_circle_outline
+                  : Icons.flag_outlined,
+            ),
+      title: Text(goal.details.title),
+      trailing: editable
+          ? PopupMenuButton<bool>(
+              tooltip: 'Opciones de la meta',
+              onSelected: (remove) => remove ? _delete(goal) : _edit(goal),
+              itemBuilder: (_) => const [
+                PopupMenuItem(value: false, child: Text('Editar')),
+                PopupMenuItem(value: true, child: Text('Borrar')),
+              ],
+            )
+          : null,
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(
+      title: Text(
+        widget.repository == null ? 'Metas archivadas' : 'Metas compartidas',
+      ),
+    ),
+    body: widget.repository == null
+        ? _list(widget.archivedGoals)
+        : FutureBuilder<_Goals>(
+            future: _goals,
+            builder: (context, snapshot) {
+              if (snapshot.hasError) {
+                return Center(
+                  child: TextButton(
+                    onPressed: _refresh,
+                    child: const Text('Volver a cargar las metas'),
+                  ),
+                );
+              }
+              final state = snapshot.data;
+              if (state == null) {
+                return const Center(child: CircularProgressIndicator());
+              }
+              if (!state.active) {
+                return const Center(
+                  child: Text(
+                    'Vincula los móviles para usar la lista de metas.',
+                  ),
+                );
+              }
+              return Column(
+                children: [
+                  if (_busy) const LinearProgressIndicator(),
+                  Padding(
+                    padding: const EdgeInsets.all(16),
+                    child: Wrap(
+                      spacing: 12,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        FilledButton.icon(
+                          onPressed: _busy ? null : () => _edit(),
+                          icon: const Icon(Icons.add),
+                          label: const Text('Nueva meta'),
+                        ),
+                        if (state.pending > 0) ...[
+                          Text(
+                            state.pending == 1
+                                ? '1 cambio pendiente'
+                                : '${state.pending} cambios pendientes',
+                          ),
+                          TextButton(
+                            onPressed: _busy
+                                ? null
+                                : () => Navigator.pop(context, true),
+                            child: const Text('Ir al chat para sincronizar'),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Expanded(
+                    child: RefreshIndicator(
+                      onRefresh: _busy ? () async {} : _refresh,
+                      child: _list(state.goals, editable: !_busy),
+                    ),
+                  ),
+                ],
+              );
+            },
+          ),
+  );
+}

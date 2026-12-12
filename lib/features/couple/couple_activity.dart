@@ -6,6 +6,7 @@ import 'package:uuid/uuid.dart';
 import '../album/album_photo.dart';
 import '../calendar/shared_calendar_event.dart';
 
+import '../goals/shared_goal.dart';
 import '../journal/journal_entry.dart';
 
 enum CoupleMood {
@@ -43,7 +44,9 @@ class CoupleEvent {
        isAlbum = false,
        albumPart = null,
        isJournal = false,
-       journalNote = null;
+       journalNote = null,
+       isGoal = false,
+       goalDetails = null;
 
   const CoupleEvent.calendar({
     required this.id,
@@ -55,7 +58,9 @@ class CoupleEvent {
        isAlbum = false,
        albumPart = null,
        isJournal = false,
-       journalNote = null;
+       journalNote = null,
+       isGoal = false,
+       goalDetails = null;
 
   CoupleEvent.album({
     required this.id,
@@ -67,7 +72,9 @@ class CoupleEvent {
        revision = 1,
        value = albumPart?.index ?? 0,
        isJournal = false,
-       journalNote = null;
+       journalNote = null,
+       isGoal = false,
+       goalDetails = null;
 
   const CoupleEvent.journal({
     required this.id,
@@ -79,7 +86,23 @@ class CoupleEvent {
        isAlbum = false,
        albumPart = null,
        isJournal = true,
-       value = journalNote == null ? 0 : 1;
+       value = journalNote == null ? 0 : 1,
+       isGoal = false,
+       goalDetails = null;
+
+  CoupleEvent.goal({
+    required this.id,
+    required this.revision,
+    required String this.target,
+    this.goalDetails,
+  }) : isCalendar = false,
+       details = null,
+       isAlbum = false,
+       albumPart = null,
+       isJournal = false,
+       journalNote = null,
+       isGoal = true,
+       value = goalDetails == null ? 0 : (goalDetails.completed ? 2 : 1);
 
   static const _marker = 0xff;
   static const _moodType = 1;
@@ -88,6 +111,7 @@ class CoupleEvent {
   static const _albumPartType = 4;
   static const _albumRemovalType = 5;
   static const _journalType = 6;
+  static const _goalType = 7;
   static const _headerLength = 23;
   static const _uuidLength = 16;
 
@@ -104,6 +128,13 @@ class CoupleEvent {
   final bool isJournal;
   final JournalNote? journalNote;
 
+  final bool isGoal;
+  final GoalDetails? goalDetails;
+
+  bool get requiresNearby => isAlbum || isJournal || isGoal;
+
+  static String goalScope(String id) => 'goal:$id';
+
   static String journalScope(String id) => 'journal:$id';
 
   static String calendarScope(String id) => 'calendar:$id';
@@ -112,6 +143,7 @@ class CoupleEvent {
       'album:$id:${index ?? 'removed'}';
 
   String get scope {
+    if (isGoal) return goalScope(target!);
     if (isJournal) return journalScope(target!);
     if (isAlbum) return albumScope(target!, albumPart?.index);
     return isCalendar ? calendarScope(target!) : target ?? '';
@@ -172,6 +204,26 @@ class CoupleEvent {
           target: Uuid.unparse(bytes, offset: _headerLength),
           details: details,
         );
+      case _goalType
+          when bytes.length >= _headerLength + _uuidLength &&
+              _isUuid(bytes, _headerLength):
+        final offset = _headerLength + _uuidLength;
+        GoalDetails? goal;
+        if (value == 1 || value == 2) {
+          goal = GoalDetails.decode(
+            bytes.sublist(offset),
+            completed: value == 2,
+          );
+          if (goal == null) return null;
+        } else if (value != 0 || bytes.length != offset) {
+          return null;
+        }
+        return CoupleEvent.goal(
+          id: Uuid.unparse(bytes),
+          revision: revision,
+          target: Uuid.unparse(bytes, offset: _headerLength),
+          goalDetails: goal,
+        );
       case _journalType
           when bytes.length >= _headerLength + _uuidLength &&
               _isUuid(bytes, _headerLength):
@@ -226,6 +278,9 @@ class CoupleEvent {
     final calendar = details;
     final part = albumPart;
     final note = journalNote;
+    final goalText = goalDetails == null
+        ? const <int>[]
+        : utf8.encode(goalDetails!.title);
     final text = note == null ? const <int>[] : utf8.encode(note.text);
     final title = calendar == null
         ? const <int>[]
@@ -235,11 +290,14 @@ class CoupleEvent {
       dataOffset +
           (calendar == null ? 0 : 4 + title.length) +
           (part == null ? 0 : 1 + part.bytes.length) +
-          (note == null ? 0 : 4 + text.length),
+          (note == null ? 0 : 4 + text.length) +
+          goalText.length,
     );
     bytes.setRange(0, _uuidLength, Uuid.parse(id));
     bytes[16] = _marker;
-    bytes[17] = isJournal
+    bytes[17] = isGoal
+        ? _goalType
+        : isJournal
         ? _journalType
         : isAlbum
         ? (part == null ? _albumRemovalType : _albumPartType)
@@ -258,6 +316,7 @@ class CoupleEvent {
       numbers.setUint32(dataOffset, calendar.packedDay);
       bytes.setRange(dataOffset + 4, bytes.length, title);
     }
+    if (goalText.isNotEmpty) bytes.setRange(dataOffset, bytes.length, goalText);
     if (note != null) {
       numbers.setUint32(dataOffset, note.createdSeconds);
       bytes.setRange(dataOffset + 4, bytes.length, text);
@@ -357,6 +416,38 @@ class CoupleActivity {
     albumParts(id, incoming: incoming),
     incoming: incoming,
   );
+
+  CoupleEvent? goalEvent(String id, {required bool ownWinsTie}) {
+    final scope = CoupleEvent.goalScope(id);
+    final ours = own[scope]?.event;
+    final theirs = peer[scope]?.event;
+    if (ours == null) return theirs;
+    if (theirs == null) return ours;
+    if (ours.goalDetails == null) return ours;
+    if (theirs.goalDetails == null) return theirs;
+    if (ours.revision == theirs.revision) return ownWinsTie ? ours : theirs;
+    return ours.revision > theirs.revision ? ours : theirs;
+  }
+
+  List<SharedGoal> goals({required bool ownWinsTie}) {
+    final ids = {
+      for (final entry in [...own.values, ...peer.values])
+        if (entry.event.isGoal) entry.event.target!,
+    };
+    final goals =
+        [
+          for (final id in ids)
+            if (goalEvent(id, ownWinsTie: ownWinsTie)?.goalDetails
+                case final details?)
+              SharedGoal(id, details),
+        ]..sort((a, b) {
+          final title = a.details.title.toLowerCase().compareTo(
+            b.details.title.toLowerCase(),
+          );
+          return title == 0 ? a.id.compareTo(b.id) : title;
+        });
+    return List.unmodifiable(goals);
+  }
 
   List<JournalEntry> journalEntries() {
     final entries =

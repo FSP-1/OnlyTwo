@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/communication/encrypted_transport_frame.dart';
 import '../album/album_photo.dart';
 import '../calendar/shared_calendar_event.dart';
+import '../goals/shared_goal.dart';
 import '../journal/journal_entry.dart';
 import '../chat/chat_message.dart';
 import '../couple/couple_activity.dart';
@@ -452,6 +453,79 @@ class PairingRepository {
     );
   });
 
+  Future<({bool active, List<SharedGoal> goals, int pending})> loadGoals() =>
+      _serial(() async {
+        final state = await _current();
+        final session = state.session;
+        return (
+          active: session?.active == true,
+          goals: state.activity.goals(
+            ownWinsTie: session?.role == PairingRole.inviter,
+          ),
+          pending: state.activity.own.values
+              .where((entry) => entry.pending && entry.event.isGoal)
+              .length,
+        );
+      });
+
+  Future<void> saveGoal(String title, {String? id}) =>
+      _changeGoal(id, title: title);
+  Future<void> setGoalCompleted(String id, bool completed) =>
+      _changeGoal(id, completed: completed);
+  Future<void> removeGoal(String id) => _changeGoal(id);
+
+  Future<void> _changeGoal(
+    String? id, {
+    String? title,
+    bool? completed,
+  }) => _serial(() async {
+    final state = await _current();
+    final session = state.session;
+    if (session == null || !session.active) {
+      throw const TransportException(
+        'Vincula los móviles para usar la lista de metas.',
+      );
+    }
+    final target = id ?? const Uuid().v4();
+    final previous = state.activity.goalEvent(
+      target,
+      ownWinsTie: session.role == PairingRole.inviter,
+    );
+    final current = previous?.goalDetails;
+    if (id != null && current == null) {
+      throw const TransportException('Esta meta ya no está en la lista.');
+    }
+    final revision = previous?.revision ?? 0;
+    if (revision == 0xffffffff) {
+      throw const TransportException('Esta meta agotó su contador de cambios.');
+    }
+    GoalDetails? details;
+    if (title != null || completed != null) {
+      details = GoalDetails.decode(
+        utf8.encode(title ?? current!.title),
+        completed: completed ?? current?.completed ?? false,
+      );
+      if (details == null) {
+        throw const TransportException('Escribe un título de hasta 120 bytes.');
+      }
+      if (details.title == current?.title &&
+          details.completed == current?.completed) {
+        return;
+      }
+    }
+    final event = CoupleEvent.goal(
+      id: const Uuid().v4(),
+      target: target,
+      revision: revision + 1,
+      goalDetails: details,
+    );
+    await _write(
+      state.withActivity(
+        state.activity.set(event, incoming: false, pending: true),
+      ),
+    );
+  });
+
   Future<({bool active, List<JournalEntry> entries, int pending})>
   loadJournal() => _serial(() async {
     final state = await _current();
@@ -566,8 +640,7 @@ class PairingRepository {
         .where((entry) => entry.event.id == id)
         .firstOrNull;
     if (entry == null || !entry.pending) return null;
-    if (transport == ChatTransport.sms &&
-        (entry.event.isAlbum || entry.event.isJournal)) {
+    if (transport == ChatTransport.sms && entry.event.requiresNearby) {
       return null;
     }
     final bytes = incoming
@@ -635,14 +708,14 @@ class PairingRepository {
   ) async {
     final event = CoupleEvent.decode(bytes);
     if (event == null) return false;
+    if (transport == ChatTransport.sms && event.requiresNearby) return false;
     if (event.isAlbum) {
-      if (transport == ChatTransport.sms) return false;
       return _acceptAlbumEvent(updated, event);
     }
     final target = event.target;
-    if (event.isJournal && transport == ChatTransport.sms) return false;
     if (!event.isCalendar &&
         !event.isJournal &&
+        !event.isGoal &&
         target != null &&
         !updated.messages.any(
           (message) => message.id == target && !message.incoming,
@@ -659,7 +732,12 @@ class PairingRepository {
         previous?.isJournal == true &&
         previous?.journalNote == null &&
         event.journalNote != null;
+    final wouldRestoreGoal =
+        previous?.isGoal == true &&
+        previous?.goalDetails == null &&
+        event.goalDetails != null;
     final changed =
+        !wouldRestoreGoal &&
         !wouldRestoreCalendarEvent &&
         !wouldRestoreJournalEntry &&
         event.revision > previousRevision;
@@ -671,7 +749,8 @@ class PairingRepository {
         previous?.details?.title == event.details?.title &&
         previous?.journalNote?.createdSeconds ==
             event.journalNote?.createdSeconds &&
-        previous?.journalNote?.text == event.journalNote?.text;
+        previous?.journalNote?.text == event.journalNote?.text &&
+        previous?.goalDetails?.title == event.goalDetails?.title;
     final activity = changed || sameEvent
         ? updated.activity.set(event, incoming: true, pending: true)
         : updated.activity;
@@ -834,6 +913,9 @@ class PairingRepository {
       messages: state.messages,
       photos: state.activity.albumPhotos(),
       journal: state.activity.journalEntries(),
+      goals: state.activity.goals(
+        ownWinsTie: current.role == PairingRole.inviter,
+      ),
       endedAt: _now,
       noticeContext: local ? await current.response!.packet.digest() : null,
     );
@@ -1132,6 +1214,7 @@ class ArchivedRelationship {
     required this.messages,
     required this.photos,
     required this.journal,
+    required this.goals,
   });
 
   factory ArchivedRelationship._decode(Object? data) {
@@ -1149,6 +1232,13 @@ class ArchivedRelationship {
         messages: data.containsKey('chat')
             ? ChatMessage.decodeHistory(data['chat'])
             : const [],
+        goals: switch (data['goals']) {
+          null => const [],
+          List<Object?> items => List.unmodifiable(
+            items.map(SharedGoal.decode),
+          ),
+          _ => throw const FormatException('Invalid archived goals'),
+        },
         journal: switch (data['journal']) {
           null => const [],
           List<Object?> items => List.unmodifiable(
@@ -1175,6 +1265,7 @@ class ArchivedRelationship {
   final List<ChatMessage> messages;
   final List<AlbumPhoto> photos;
   final List<JournalEntry> journal;
+  final List<SharedGoal> goals;
 
   DateTime get endedAt => DateTime.fromMillisecondsSinceEpoch(_endedAt);
   bool get endedLocally => _noticeContext != null;
@@ -1184,6 +1275,7 @@ class ArchivedRelationship {
     'peerId': peerId,
     'endedAt': _endedAt,
     'noticeContext': _noticeContext,
+    if (goals.isNotEmpty) 'goals': goals.map((goal) => goal.encode()).toList(),
     if (journal.isNotEmpty)
       'journal': journal.map((entry) => entry.encode()).toList(),
     if (photos.isNotEmpty)
