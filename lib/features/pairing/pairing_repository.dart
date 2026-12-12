@@ -9,6 +9,7 @@ import 'package:uuid/uuid.dart';
 import '../../core/communication/encrypted_transport_frame.dart';
 import '../album/album_photo.dart';
 import '../calendar/shared_calendar_event.dart';
+import '../journal/journal_entry.dart';
 import '../chat/chat_message.dart';
 import '../couple/couple_activity.dart';
 import '../identity/local_identity_repository.dart';
@@ -451,6 +452,69 @@ class PairingRepository {
     );
   });
 
+  Future<({bool active, List<JournalEntry> entries, int pending})>
+  loadJournal() => _serial(() async {
+    final state = await _current();
+    return (
+      active: state.session?.active == true,
+      entries: state.activity.journalEntries(),
+      pending: state.activity.own.values
+          .where((entry) => entry.pending && entry.event.isJournal)
+          .length,
+    );
+  });
+
+  Future<void> saveJournalEntry(String text, {String? id}) =>
+      _changeJournal(id, text);
+
+  Future<void> removeJournalEntry(String id) => _changeJournal(id, null);
+
+  Future<void> _changeJournal(String? id, String? text) => _serial(() async {
+    final state = await _current();
+    if (state.session?.active != true) {
+      throw const TransportException(
+        'Vincula los móviles para usar el diario.',
+      );
+    }
+    final target = id ?? const Uuid().v4();
+    final previous =
+        state.activity.own[CoupleEvent.journalScope(target)]?.event;
+    if (id != null && previous?.journalNote == null) {
+      throw const TransportException(
+        'Solo puedes cambiar tus propias entradas.',
+      );
+    }
+    if (previous?.revision == 0xffffffff) {
+      throw const TransportException(
+        'Esta entrada agotó su contador de cambios.',
+      );
+    }
+    JournalNote? note;
+    if (text != null) {
+      note = JournalNote.decode(
+        previous?.journalNote?.createdSeconds ?? _now ~/ 1000,
+        utf8.encode(text.trim()),
+      );
+      if (note == null) {
+        throw const TransportException(
+          'Escribe una entrada de hasta 440 bytes.',
+        );
+      }
+      if (note.text == previous?.journalNote?.text) return;
+    }
+    final event = CoupleEvent.journal(
+      id: const Uuid().v4(),
+      target: target,
+      revision: (previous?.revision ?? 0) + 1,
+      journalNote: note,
+    );
+    await _write(
+      state.withActivity(
+        state.activity.set(event, incoming: false, pending: true),
+      ),
+    );
+  });
+
   Future<void> setMood(CoupleMood mood) => _setCoupleEvent(mood.index);
 
   Future<void> setChatReaction(String id, CoupleReaction reaction) =>
@@ -502,7 +566,10 @@ class PairingRepository {
         .where((entry) => entry.event.id == id)
         .firstOrNull;
     if (entry == null || !entry.pending) return null;
-    if (entry.event.isAlbum && transport == ChatTransport.sms) return null;
+    if (transport == ChatTransport.sms &&
+        (entry.event.isAlbum || entry.event.isJournal)) {
+      return null;
+    }
     final bytes = incoming
         ? ChatPayload(id, '').encodeReceipt()
         : entry.event.encode();
@@ -573,7 +640,9 @@ class PairingRepository {
       return _acceptAlbumEvent(updated, event);
     }
     final target = event.target;
+    if (event.isJournal && transport == ChatTransport.sms) return false;
     if (!event.isCalendar &&
+        !event.isJournal &&
         target != null &&
         !updated.messages.any(
           (message) => message.id == target && !message.incoming,
@@ -586,14 +655,23 @@ class PairingRepository {
         previous?.isCalendar == true &&
         previous?.details == null &&
         event.details != null;
+    final wouldRestoreJournalEntry =
+        previous?.isJournal == true &&
+        previous?.journalNote == null &&
+        event.journalNote != null;
     final changed =
-        !wouldRestoreCalendarEvent && event.revision > previousRevision;
+        !wouldRestoreCalendarEvent &&
+        !wouldRestoreJournalEntry &&
+        event.revision > previousRevision;
     final sameEvent =
         previous?.revision == event.revision &&
         previous?.id == event.id &&
         previous?.value == event.value &&
         previous?.details?.packedDay == event.details?.packedDay &&
-        previous?.details?.title == event.details?.title;
+        previous?.details?.title == event.details?.title &&
+        previous?.journalNote?.createdSeconds ==
+            event.journalNote?.createdSeconds &&
+        previous?.journalNote?.text == event.journalNote?.text;
     final activity = changed || sameEvent
         ? updated.activity.set(event, incoming: true, pending: true)
         : updated.activity;
@@ -755,6 +833,7 @@ class PairingRepository {
       peerId: current.peer!.installationId,
       messages: state.messages,
       photos: state.activity.albumPhotos(),
+      journal: state.activity.journalEntries(),
       endedAt: _now,
       noticeContext: local ? await current.response!.packet.digest() : null,
     );
@@ -1052,6 +1131,7 @@ class ArchivedRelationship {
     required this._noticeContext,
     required this.messages,
     required this.photos,
+    required this.journal,
   });
 
   factory ArchivedRelationship._decode(Object? data) {
@@ -1069,6 +1149,13 @@ class ArchivedRelationship {
         messages: data.containsKey('chat')
             ? ChatMessage.decodeHistory(data['chat'])
             : const [],
+        journal: switch (data['journal']) {
+          null => const [],
+          List<Object?> items => List.unmodifiable(
+            items.map(JournalEntry.decode),
+          ),
+          _ => throw const FormatException('Invalid archived journal'),
+        },
         photos: switch (data['photos']) {
           null => const [],
           List<Object?> items => List.unmodifiable(
@@ -1087,6 +1174,7 @@ class ArchivedRelationship {
   final String? _noticeContext;
   final List<ChatMessage> messages;
   final List<AlbumPhoto> photos;
+  final List<JournalEntry> journal;
 
   DateTime get endedAt => DateTime.fromMillisecondsSinceEpoch(_endedAt);
   bool get endedLocally => _noticeContext != null;
@@ -1096,6 +1184,8 @@ class ArchivedRelationship {
     'peerId': peerId,
     'endedAt': _endedAt,
     'noticeContext': _noticeContext,
+    if (journal.isNotEmpty)
+      'journal': journal.map((entry) => entry.encode()).toList(),
     if (photos.isNotEmpty)
       'photos': photos.map((photo) => photo.stored()).toList(),
     if (messages.isNotEmpty)

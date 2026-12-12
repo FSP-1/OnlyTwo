@@ -51,9 +51,8 @@ class PrivateChatController extends ChangeNotifier {
     }
   }
 
-  Future<({int sent, int skipped, bool albumHeld})> synchronize(
-    Future<void> Function(String) submit,
-  ) async {
+  Future<({int sent, int skipped, bool albumHeld, bool journalHeld})>
+  synchronize(Future<void> Function(String) submit) async {
     final history = await _repository.loadChat();
     final pending = [
       ...history.where((message) => message.incoming && message.needsSync),
@@ -62,6 +61,7 @@ class PrivateChatController extends ChangeNotifier {
     var sent = 0;
     var skipped = 0;
     var albumHeld = false;
+    var journalHeld = false;
     try {
       for (final message in pending) {
         if (_disposed) break;
@@ -94,12 +94,20 @@ class PrivateChatController extends ChangeNotifier {
               ...activity.peer.values,
               ...activity.own.values,
             ].any((entry) => entry.pending && entry.event.isAlbum);
+        journalHeld =
+            sms &&
+            [
+              ...activity.peer.values,
+              ...activity.own.values,
+            ].any((entry) => entry.pending && entry.event.isJournal);
         final pendingEvents = [
           for (final entry in activity.peer.values)
-            if (entry.pending && !(sms && entry.event.isAlbum))
+            if (entry.pending &&
+                !(sms && (entry.event.isAlbum || entry.event.isJournal)))
               (id: entry.event.id, incoming: true),
           for (final entry in activity.own.values)
-            if (entry.pending && !(sms && entry.event.isAlbum))
+            if (entry.pending &&
+                !(sms && (entry.event.isAlbum || entry.event.isJournal)))
               (id: entry.event.id, incoming: false),
         ];
         for (final entry in pendingEvents) {
@@ -117,29 +125,31 @@ class PrivateChatController extends ChangeNotifier {
           sent++;
         }
       }
-      return (sent: sent, skipped: skipped, albumHeld: albumHeld);
+      return (
+        sent: sent,
+        skipped: skipped,
+        albumHeld: albumHeld,
+        journalHeld: journalHeld,
+      );
     } finally {
       if (!_disposed) await refresh();
     }
   }
 
-  static String syncStatus(({int sent, int skipped, bool albumHeld}) result) {
-    if (result.albumHeld) {
-      final status = syncStatus((
-        sent: result.sent,
-        skipped: result.skipped,
-        albumHeld: false,
-      ));
-      const album =
-          'Los recuerdos pendientes requieren Bluetooth o Wi-Fi Direct.';
-      return result.sent == 0 && result.skipped == 0 ? album : '$status $album';
-    }
-    if (result.skipped > 0) {
-      return 'Se enviaron ${result.sent} tramas. ${result.skipped} mensajes requieren un transporte con mayor capacidad.';
-    }
-    return result.sent == 0
-        ? 'No hay cambios pendientes.'
-        : 'Tramas enviadas: ${result.sent}.';
+  static String syncStatus(
+    ({int sent, int skipped, bool albumHeld, bool journalHeld}) result,
+  ) {
+    final status = [
+      if (result.skipped > 0)
+        'Se enviaron ${result.sent} tramas. ${result.skipped} mensajes requieren un transporte con mayor capacidad.'
+      else if (result.sent > 0)
+        'Tramas enviadas: ${result.sent}.',
+      if (result.albumHeld)
+        'Los recuerdos pendientes requieren Bluetooth o Wi-Fi Direct.',
+      if (result.journalHeld)
+        'Las entradas pendientes requieren Bluetooth o Wi-Fi Direct.',
+    ];
+    return status.isEmpty ? 'No hay cambios pendientes.' : status.join(' ');
   }
 
   @override

@@ -6,6 +6,7 @@ import 'features/chat/private_chat_screen.dart';
 import 'features/home/couple_home_screen.dart';
 import 'features/identity/local_identity_repository.dart';
 import 'features/identity/local_profile_screen.dart';
+import 'features/journal/couple_journal_screen.dart';
 import 'features/pairing/pairing_repository.dart';
 import 'features/pairing/pairing_screen.dart';
 
@@ -44,6 +45,15 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
     });
   }
 
+  Future<void> _openJournal() async {
+    final useChat = await Navigator.of(context).push(
+      MaterialPageRoute<bool>(
+        builder: (_) => CoupleJournalScreen(repository: _pairing),
+      ),
+    );
+    if (mounted && useChat == true) _select(_Section.chat);
+  }
+
   Future<void> _openAlbum() async {
     final useChat = await Navigator.of(context).push(
       MaterialPageRoute<bool>(
@@ -72,6 +82,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
         onCouple: () => _select(_Section.couple),
         onCalendar: _openCalendar,
         onAlbum: _openAlbum,
+        onJournal: _openJournal,
       ),
       _Section.chat => PrivateChatScreen(repository: _pairing),
       _Section.couple => PairingScreen(repository: _pairing),

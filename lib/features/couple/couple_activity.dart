@@ -6,6 +6,8 @@ import 'package:uuid/uuid.dart';
 import '../album/album_photo.dart';
 import '../calendar/shared_calendar_event.dart';
 
+import '../journal/journal_entry.dart';
+
 enum CoupleMood {
   none('Sin estado', ''),
   happy('De buen ánimo', '😊'),
@@ -39,7 +41,9 @@ class CoupleEvent {
   }) : isCalendar = false,
        details = null,
        isAlbum = false,
-       albumPart = null;
+       albumPart = null,
+       isJournal = false,
+       journalNote = null;
 
   const CoupleEvent.calendar({
     required this.id,
@@ -49,7 +53,9 @@ class CoupleEvent {
   }) : isCalendar = true,
        value = details == null ? 0 : 1,
        isAlbum = false,
-       albumPart = null;
+       albumPart = null,
+       isJournal = false,
+       journalNote = null;
 
   CoupleEvent.album({
     required this.id,
@@ -59,7 +65,21 @@ class CoupleEvent {
        details = null,
        isAlbum = true,
        revision = 1,
-       value = albumPart?.index ?? 0;
+       value = albumPart?.index ?? 0,
+       isJournal = false,
+       journalNote = null;
+
+  const CoupleEvent.journal({
+    required this.id,
+    required this.revision,
+    required String this.target,
+    this.journalNote,
+  }) : isCalendar = false,
+       details = null,
+       isAlbum = false,
+       albumPart = null,
+       isJournal = true,
+       value = journalNote == null ? 0 : 1;
 
   static const _marker = 0xff;
   static const _moodType = 1;
@@ -67,6 +87,7 @@ class CoupleEvent {
   static const _calendarType = 3;
   static const _albumPartType = 4;
   static const _albumRemovalType = 5;
+  static const _journalType = 6;
   static const _headerLength = 23;
   static const _uuidLength = 16;
 
@@ -80,12 +101,18 @@ class CoupleEvent {
   final bool isAlbum;
   final AlbumPart? albumPart;
 
+  final bool isJournal;
+  final JournalNote? journalNote;
+
+  static String journalScope(String id) => 'journal:$id';
+
   static String calendarScope(String id) => 'calendar:$id';
 
   static String albumScope(String id, int? index) =>
       'album:$id:${index ?? 'removed'}';
 
   String get scope {
+    if (isJournal) return journalScope(target!);
     if (isAlbum) return albumScope(target!, albumPart?.index);
     return isCalendar ? calendarScope(target!) : target ?? '';
   }
@@ -145,6 +172,25 @@ class CoupleEvent {
           target: Uuid.unparse(bytes, offset: _headerLength),
           details: details,
         );
+      case _journalType
+          when bytes.length >= _headerLength + _uuidLength &&
+              _isUuid(bytes, _headerLength):
+        final offset = _headerLength + _uuidLength;
+        JournalNote? note;
+        if (value == 1 && bytes.length > offset + 4) {
+          final seconds = ByteData.sublistView(Uint8List.fromList(bytes))
+              .getUint32(offset);
+          note = JournalNote.decode(seconds, bytes.sublist(offset + 4));
+          if (note == null) return null;
+        } else if (value != 0 || bytes.length != offset) {
+          return null;
+        }
+        return CoupleEvent.journal(
+          id: Uuid.unparse(bytes),
+          revision: revision,
+          target: Uuid.unparse(bytes, offset: _headerLength),
+          journalNote: note,
+        );
       case _albumPartType
           when revision == 1 &&
               bytes.length > _headerLength + _uuidLength + 1 &&
@@ -179,6 +225,8 @@ class CoupleEvent {
     final targetId = target;
     final calendar = details;
     final part = albumPart;
+    final note = journalNote;
+    final text = note == null ? const <int>[] : utf8.encode(note.text);
     final title = calendar == null
         ? const <int>[]
         : utf8.encode(calendar.title);
@@ -186,11 +234,14 @@ class CoupleEvent {
     final bytes = Uint8List(
       dataOffset +
           (calendar == null ? 0 : 4 + title.length) +
-          (part == null ? 0 : 1 + part.bytes.length),
+          (part == null ? 0 : 1 + part.bytes.length) +
+          (note == null ? 0 : 4 + text.length),
     );
     bytes.setRange(0, _uuidLength, Uuid.parse(id));
     bytes[16] = _marker;
-    bytes[17] = isAlbum
+    bytes[17] = isJournal
+        ? _journalType
+        : isAlbum
         ? (part == null ? _albumRemovalType : _albumPartType)
         : isCalendar
         ? _calendarType
@@ -206,6 +257,10 @@ class CoupleEvent {
     if (calendar != null) {
       numbers.setUint32(dataOffset, calendar.packedDay);
       bytes.setRange(dataOffset + 4, bytes.length, title);
+    }
+    if (note != null) {
+      numbers.setUint32(dataOffset, note.createdSeconds);
+      bytes.setRange(dataOffset + 4, bytes.length, text);
     }
     if (part != null) {
       bytes[dataOffset] = part.total;
@@ -302,6 +357,20 @@ class CoupleActivity {
     albumParts(id, incoming: incoming),
     incoming: incoming,
   );
+
+  List<JournalEntry> journalEntries() {
+    final entries =
+        [
+          for (final (events, incoming) in [(own, false), (peer, true)])
+            for (final entry in events.values)
+              if (entry.event.journalNote case final note?)
+                JournalEntry(entry.event.target!, note, incoming: incoming),
+        ]..sort((a, b) {
+          final date = b.note.createdSeconds.compareTo(a.note.createdSeconds);
+          return date == 0 ? a.id.compareTo(b.id) : date;
+        });
+    return List.unmodifiable(entries);
+  }
 
   List<AlbumPhoto> albumPhotos() {
     final photos = [

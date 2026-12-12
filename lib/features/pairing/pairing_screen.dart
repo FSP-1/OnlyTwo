@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../album/shared_album_screen.dart';
 import '../chat/chat_history.dart';
+import '../journal/couple_journal_screen.dart';
 import 'pairing_repository.dart';
 
 class PairingScreen extends StatefulWidget {
@@ -252,6 +253,16 @@ class _PairingScreenState extends State<PairingScreen> {
         const SizedBox(height: 8),
         const Text('Instalación anterior'),
         SelectableText(archive.peerId),
+        if (archive.journal.isNotEmpty)
+          TextButton(
+            onPressed: () => Navigator.of(context).push(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    CoupleJournalScreen.archived(entries: archive.journal),
+              ),
+            ),
+            child: const Text('Ver diario archivado'),
+          ),
         if (archive.photos.isNotEmpty)
           TextButton(
             onPressed: () => Navigator.of(context).push(
