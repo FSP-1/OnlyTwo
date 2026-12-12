@@ -10,9 +10,14 @@ import 'chat_history.dart';
 import 'chat_message.dart';
 
 class PrivateChatScreen extends StatefulWidget {
-  const PrivateChatScreen({super.key, required this.repository});
+  const PrivateChatScreen({
+    super.key,
+    required this.repository,
+    this.onTransport,
+  });
 
   final PairingRepository repository;
+  final ValueChanged<ChatTransport>? onTransport;
 
   @override
   State<PrivateChatScreen> createState() => _PrivateChatScreenState();
@@ -69,9 +74,30 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
     );
   }
 
-  Future<void> _open(Widget transport) async {
-    await Navigator.of(context)
-        .push(MaterialPageRoute<void>(builder: (_) => transport));
+  Future<void> _open(ChatTransport transport) async {
+    final select = widget.onTransport;
+    if (select != null) {
+      select(transport);
+      return;
+    }
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => switch (transport) {
+          ChatTransport.sms => EncryptedSmsScreen(
+            repository: widget.repository,
+            privateChat: true,
+          ),
+          ChatTransport.bluetooth => BluetoothScreen(
+            repository: widget.repository,
+            privateChat: true,
+          ),
+          ChatTransport.wifiDirect => WifiDirectScreen(
+            repository: widget.repository,
+            privateChat: true,
+          ),
+        },
+      ),
+    );
     if (mounted) _reload();
   }
 
@@ -119,6 +145,7 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
                   controller: _draft,
                   enabled: !_saving,
                   maxLines: 2,
+                  maxLength: ChatTransport.wifiDirect.maxTextBytes,
                   autocorrect: false,
                   enableSuggestions: false,
                   decoration: const InputDecoration(
@@ -143,30 +170,15 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
                   children: [
                     if (kDebugMode)
                       OutlinedButton(
-                        onPressed: () => _open(
-                          EncryptedSmsScreen(
-                            repository: widget.repository,
-                            privateChat: true,
-                          ),
-                        ),
+                        onPressed: () => _open(ChatTransport.sms),
                         child: const Text('SMS'),
                       ),
                     OutlinedButton(
-                      onPressed: () => _open(
-                        BluetoothScreen(
-                          repository: widget.repository,
-                          privateChat: true,
-                        ),
-                      ),
+                      onPressed: () => _open(ChatTransport.bluetooth),
                       child: const Text('Bluetooth'),
                     ),
                     OutlinedButton(
-                      onPressed: () => _open(
-                        WifiDirectScreen(
-                          repository: widget.repository,
-                          privateChat: true,
-                        ),
-                      ),
+                      onPressed: () => _open(ChatTransport.wifiDirect),
                       child: const Text('Wi-Fi Direct'),
                     ),
                   ],

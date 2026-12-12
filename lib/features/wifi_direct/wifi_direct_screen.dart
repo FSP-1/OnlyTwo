@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/chat_history.dart';
 import '../chat/chat_message.dart';
 import '../chat/private_chat_controller.dart';
+import '../chat/transport_session.dart';
 import '../pairing/pairing_repository.dart';
 
 class WifiDirectScreen extends StatefulWidget {
@@ -14,10 +14,12 @@ class WifiDirectScreen extends StatefulWidget {
     super.key,
     required this.repository,
     this.privateChat = false,
+    this.session,
   });
 
   final PairingRepository repository;
   final bool privateChat;
+  final TransportSession? session;
 
   @override
   State<WifiDirectScreen> createState() => _WifiDirectScreenState();
@@ -31,14 +33,31 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
   int get _maxBytes => _chat?.maxTextBytes ?? maxWifiDirectPlaintextBytes;
   final _message = TextEditingController();
 
+  PendingTransportSync? _sync;
+
   @override
   void initState() {
     super.initState();
+    final session = widget.session;
+    final chat = _chat;
+    if (session != null && chat != null) {
+      _sync = PendingTransportSync(
+        repository: widget.repository,
+        session: session,
+        model: _model,
+        chat: chat,
+        isReady: () => _model.linked && _model.phase == _Phase.ready,
+        isBusy: () => _model.busy,
+        hasPending: chat.hasPendingAutomaticSync,
+        synchronize: () => _model.synchronize(automatic: true),
+      );
+    }
     _model.initialize();
   }
 
   @override
   void dispose() {
+    _sync?.dispose();
     _model.dispose();
     _chat?.dispose();
     _message.dispose();
@@ -46,6 +65,12 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
   }
 
   Future<void> _send() async {
+    final error = chatTextError(_message.text, _maxBytes);
+    if (error != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
     if (await _model.send(_message.text) && mounted) _message.clear();
   }
 
@@ -68,7 +93,7 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
             children: [
               const Text(
                 'Activa el Wi-Fi. Un móvil crea el grupo y el otro lo busca '
-                'y se conecta. Mantén esta pantalla abierta en ambos.',
+                'y se conecta.',
               ),
               const SizedBox(height: 8),
               Wrap(
@@ -87,7 +112,7 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
                     onPressed: canSetUp ? _model.discover : null,
                     child: const Text('Buscar móviles'),
                   ),
-                  if (_model.phase != _Phase.idle)
+                  if (widget.session == null && _model.phase != _Phase.idle)
                     OutlinedButton(
                       onPressed: _model.busy ? null : _model.disconnect,
                       child: const Text('Desconectar'),
@@ -138,12 +163,15 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
                     autocorrect: false,
                     enableSuggestions: false,
                     maxLines: 3,
+                    inputFormatters: [
+                      LengthLimitingTextInputFormatter(_maxBytes),
+                    ],
                     decoration: InputDecoration(
                       labelText: widget.privateChat
                           ? 'Mensaje'
                           : 'Texto de prueba',
                       helperText:
-                          '${utf8.encode(value.text).length}/$_maxBytes bytes UTF-8',
+                          '${value.text.characters.length}/$_maxBytes caracteres',
                     ),
                   ),
                 ),
@@ -319,11 +347,14 @@ class _WifiDirectViewModel extends ChangeNotifier {
     await _channel.invokeMethod<void>('send', frame);
   }
 
-  Future<bool> synchronize() =>
+  Future<bool> synchronize({bool automatic = false}) =>
       _perform('Sincronizando por Wi-Fi Direct…', () async {
         final epoch = _connectionEpoch;
         return PrivateChatController.syncStatus(
-          await _chat!.synchronize((frame) => _submit(epoch, frame)),
+          await _chat!.synchronize(
+            (frame) => _submit(epoch, frame),
+            automatic: automatic,
+          ),
         );
       });
 

@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../pairing/pairing_repository.dart';
+import '../pairing/relationship_updates.dart';
 import 'journal_entry.dart';
 
 typedef _Journal = ({bool active, List<JournalEntry> entries, int pending});
@@ -26,9 +27,16 @@ class CoupleJournalScreen extends StatefulWidget {
   State<CoupleJournalScreen> createState() => _CoupleJournalScreenState();
 }
 
-class _CoupleJournalScreenState extends State<CoupleJournalScreen> {
+class _CoupleJournalScreenState extends State<CoupleJournalScreen>
+    with RelationshipUpdates<CoupleJournalScreen> {
   late Future<_Journal>? _journal = widget.repository?.loadJournal();
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    watchRelationship(widget.repository, _refresh);
+  }
 
   Future<void> _refresh() async {
     final future = widget.repository!.loadJournal();

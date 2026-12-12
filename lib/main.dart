@@ -1,8 +1,14 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import 'features/album/shared_album_screen.dart';
+import 'features/bluetooth/bluetooth_screen.dart';
 import 'features/calendar/shared_calendar_screen.dart';
+import 'features/chat/chat_message.dart';
 import 'features/chat/private_chat_screen.dart';
+import 'features/chat/transport_session.dart';
+import 'features/encrypted_sms/encrypted_sms_screen.dart';
 import 'features/goals/shared_goals_screen.dart';
 import 'features/home/couple_home_screen.dart';
 import 'features/identity/local_identity_repository.dart';
@@ -11,6 +17,7 @@ import 'features/journal/couple_journal_screen.dart';
 import 'features/pairing/pairing_repository.dart';
 import 'features/pairing/pairing_screen.dart';
 import 'features/timeline/relationship_timeline_screen.dart';
+import 'features/wifi_direct/wifi_direct_screen.dart';
 
 void main() => runApp(const OnlyTwoApp());
 
@@ -39,9 +46,58 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
   late final _pairing = PairingRepository(identity: _identity);
 
   _Section _section = _Section.home;
+  TransportSession? _transport;
+  late final StreamSubscription<bool> _relationship;
+
+  @override
+  void initState() {
+    super.initState();
+    _relationship = _pairing.changes.listen((active) {
+      if (!active && _transport != null) _disconnect();
+    });
+  }
+
+  @override
+  void dispose() {
+    unawaited(_relationship.cancel());
+    _transport?.dispose();
+    super.dispose();
+  }
+
+  void _useTransport(ChatTransport transport) {
+    if (_transport != null) return;
+    setState(() => _transport = TransportSession(transport));
+  }
+
+  void _disconnect() {
+    final previous = _transport;
+    if (previous == null) return;
+    setState(() => _transport = null);
+    WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+  }
+
+  Widget _transportChat(TransportSession session) =>
+      switch (session.transport) {
+        ChatTransport.sms => EncryptedSmsScreen(
+          repository: _pairing,
+          privateChat: true,
+          session: session,
+        ),
+        ChatTransport.bluetooth => BluetoothScreen(
+          repository: _pairing,
+          privateChat: true,
+          session: session,
+        ),
+        ChatTransport.wifiDirect => WifiDirectScreen(
+          repository: _pairing,
+          privateChat: true,
+          session: session,
+        ),
+      };
 
   void _select(_Section section) {
     if (_section == section) return;
+    FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _section = section;
     });
@@ -89,52 +145,132 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
     if (mounted && useChat == true) _select(_Section.chat);
   }
 
+  Widget _sectionBody() => switch (_section) {
+    _Section.home => CoupleHomeScreen(
+      identity: _identity,
+      repository: _pairing,
+      onChat: () => _select(_Section.chat),
+      onCouple: () => _select(_Section.couple),
+      onCalendar: _openCalendar,
+      onAlbum: _openAlbum,
+      onJournal: _openJournal,
+      onGoals: _openGoals,
+      onTimeline: _openTimeline,
+    ),
+    _Section.chat => PrivateChatScreen(
+      repository: _pairing,
+      onTransport: _useTransport,
+    ),
+    _Section.couple => PairingScreen(repository: _pairing),
+    _Section.settings => LocalProfileScreen(
+      identity: _identity,
+      pairing: _pairing,
+    ),
+  };
+
   @override
-  Widget build(BuildContext context) => Scaffold(
-    body: switch (_section) {
-      _Section.home => CoupleHomeScreen(
-        identity: _identity,
-        repository: _pairing,
-        onChat: () => _select(_Section.chat),
-        onCouple: () => _select(_Section.couple),
-        onCalendar: _openCalendar,
-        onAlbum: _openAlbum,
-        onJournal: _openJournal,
-        onGoals: _openGoals,
-        onTimeline: _openTimeline,
+  Widget build(BuildContext context) {
+    final session = _transport;
+    final showTransport = session != null && _section == _Section.chat;
+    return Scaffold(
+      body: Column(
+        children: [
+          if (session != null)
+            _ConnectionBar(session: session, onDisconnect: _disconnect),
+          Expanded(
+            child: MediaQuery.removePadding(
+              context: context,
+              removeTop: session != null,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  if (!showTransport) _sectionBody(),
+                  if (session != null)
+                    Offstage(
+                      key: ObjectKey(session),
+                      offstage: !showTransport,
+                      child: ExcludeFocus(
+                        excluding: !showTransport,
+                        child: _transportChat(session),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
       ),
-      _Section.chat => PrivateChatScreen(repository: _pairing),
-      _Section.couple => PairingScreen(repository: _pairing),
-      _Section.settings => LocalProfileScreen(
-        identity: _identity,
-        pairing: _pairing,
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _section.index,
+        onDestinationSelected: (index) => _select(_Section.values[index]),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Inicio',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.chat_bubble_outline_rounded),
+            selectedIcon: Icon(Icons.chat_bubble_rounded),
+            label: 'Chat',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.favorite_border_rounded),
+            selectedIcon: Icon(Icons.favorite_rounded),
+            label: 'Nosotros',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.settings_outlined),
+            selectedIcon: Icon(Icons.settings_rounded),
+            label: 'Ajustes',
+          ),
+        ],
       ),
-    },
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: _section.index,
-      onDestinationSelected: (index) => _select(_Section.values[index]),
-      destinations: const [
-        NavigationDestination(
-          icon: Icon(Icons.home_outlined),
-          selectedIcon: Icon(Icons.home_rounded),
-          label: 'Inicio',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.chat_bubble_outline_rounded),
-          selectedIcon: Icon(Icons.chat_bubble_rounded),
-          label: 'Chat',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.favorite_border_rounded),
-          selectedIcon: Icon(Icons.favorite_rounded),
-          label: 'Nosotros',
-        ),
-        NavigationDestination(
-          icon: Icon(Icons.settings_outlined),
-          selectedIcon: Icon(Icons.settings_rounded),
-          label: 'Ajustes',
-        ),
-      ],
+    );
+  }
+}
+
+class _ConnectionBar extends StatelessWidget {
+  const _ConnectionBar({required this.session, required this.onDisconnect});
+
+  final TransportSession session;
+  final VoidCallback onDisconnect;
+
+  @override
+  Widget build(BuildContext context) => Material(
+    color: Theme.of(context).colorScheme.surfaceContainerLow,
+    child: SafeArea(
+      bottom: false,
+      child: ListenableBuilder(
+        listenable: session,
+        builder: (context, _) {
+          final activity = session.lastActivity;
+          final lastTime = activity == null
+              ? null
+              : MaterialLocalizations.of(context)
+                    .formatTimeOfDay(TimeOfDay.fromDateTime(activity));
+          final String status;
+          if (!session.ready) {
+            status = 'Transporte no disponible';
+          } else if (session.transport == ChatTransport.wifiDirect) {
+            status = 'Pareja conectada';
+          } else if (lastTime != null) {
+            status = 'Última actividad de tu pareja · $lastTime';
+          } else {
+            status = 'Esperando actividad de tu pareja';
+          }
+          return ListTile(
+            dense: true,
+            leading: Icon(session.ready ? Icons.link : Icons.link_off),
+            title: Text(session.label),
+            subtitle: Text(status),
+            trailing: TextButton(
+              onPressed: onDisconnect,
+              child: const Text('Desconectar'),
+            ),
+          );
+        },
+      ),
     ),
   );
 }

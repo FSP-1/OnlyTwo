@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:convert';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -7,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../chat/chat_history.dart';
 import '../chat/chat_message.dart';
 import '../chat/private_chat_controller.dart';
+import '../chat/transport_session.dart';
 import '../pairing/pairing_repository.dart';
 
 class BluetoothScreen extends StatefulWidget {
@@ -14,10 +14,12 @@ class BluetoothScreen extends StatefulWidget {
     super.key,
     required this.repository,
     this.privateChat = false,
+    this.session,
   });
 
   final PairingRepository repository;
   final bool privateChat;
+  final TransportSession? session;
 
   @override
   State<BluetoothScreen> createState() => _BluetoothScreenState();
@@ -31,14 +33,32 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
   int get _maxBytes => _chat?.maxTextBytes ?? maxBluetoothPlaintextBytes;
   final _message = TextEditingController();
 
+  PendingTransportSync? _sync;
+
   @override
   void initState() {
     super.initState();
+    final session = widget.session;
+    final chat = _chat;
+    if (session != null && chat != null) {
+      _sync = PendingTransportSync(
+        repository: widget.repository,
+        session: session,
+        model: _model,
+        chat: chat,
+        isReady: () =>
+            _model.ready && _model.listening && _model.selected != null,
+        isBusy: () => _model.busy,
+        hasPending: chat.hasPendingAutomaticSync,
+        synchronize: () => _model.synchronize(automatic: true),
+      );
+    }
     _model.initialize();
   }
 
   @override
   void dispose() {
+    _sync?.dispose();
     _model.dispose();
     _chat?.dispose();
     _message.dispose();
@@ -46,6 +66,12 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
   }
 
   Future<void> _send() async {
+    final error = chatTextError(_message.text, _maxBytes);
+    if (error != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error)));
+      return;
+    }
     if (await _model.send(_message.text) && mounted) _message.clear();
   }
 
@@ -118,10 +144,11 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
                 autocorrect: false,
                 enableSuggestions: false,
                 maxLines: 3,
+                inputFormatters: [LengthLimitingTextInputFormatter(_maxBytes)],
                 decoration: InputDecoration(
                   labelText: widget.privateChat ? 'Mensaje' : 'Texto de prueba',
                   helperText:
-                      '${utf8.encode(value.text).length}/$_maxBytes bytes UTF-8',
+                      '${value.text.characters.length}/$_maxBytes caracteres',
                 ),
               ),
             ),
@@ -291,14 +318,17 @@ class _BluetoothViewModel extends ChangeNotifier {
     });
   }
 
-  Future<bool> synchronize() =>
+  Future<bool> synchronize({bool automatic = false}) =>
       _perform('Sincronizando por Bluetooth…', () async {
         final address = selected;
         if (address == null) {
           throw const TransportException('Selecciona el móvil de destino.');
         }
         return PrivateChatController.syncStatus(
-          await _chat!.synchronize((frame) => _submit(address, frame)),
+          await _chat!.synchronize(
+            (frame) => _submit(address, frame),
+            automatic: automatic,
+          ),
         );
       });
 

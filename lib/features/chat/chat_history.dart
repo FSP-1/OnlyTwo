@@ -102,45 +102,60 @@ class _Bubble extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 SelectableText(message.text),
-                if (onReaction != null)
-                  PopupMenuButton<CoupleReaction>(
-                    tooltip: 'Reaccionar',
-                    icon: reaction == CoupleReaction.none
-                        ? const Icon(Icons.add_reaction_outlined, size: 20)
-                        : Text(reaction.emoji, semanticsLabel: reaction.label),
-                    onSelected: (choice) async {
-                      try {
-                        await onReaction!(choice);
-                      } catch (_) {
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(
-                              content: Text('No se pudo guardar la reacción.'),
-                            ),
-                          );
-                        }
-                      }
-                    },
-                    itemBuilder: (_) => [
-                      for (final choice in CoupleReaction.values)
-                        if (choice != CoupleReaction.none ||
-                            reaction != CoupleReaction.none)
-                          PopupMenuItem(
-                            value: choice,
-                            child: Text(
-                              choice == CoupleReaction.none
-                                  ? choice.label
-                                  : '${choice.emoji}  ${choice.label}',
-                            ),
-                          ),
-                    ],
-                  )
-                else if (reaction != CoupleReaction.none)
-                  Text(reaction.emoji, semanticsLabel: reaction.label),
-                const SizedBox(height: 4),
-                Text(
-                  '$date $time · $status',
-                  style: theme.textTheme.labelSmall,
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.end,
+                  children: [
+                    Expanded(
+                      child: Padding(
+                        padding: const EdgeInsets.only(top: 4, right: 6),
+                        child: Text(
+                          '$date $time · $status',
+                          style: theme.textTheme.labelSmall,
+                        ),
+                      ),
+                    ),
+                    if (onReaction != null)
+                      PopupMenuButton<CoupleReaction>(
+                        padding: EdgeInsets.zero,
+                        tooltip: 'Reaccionar',
+                        icon: reaction == CoupleReaction.none
+                            ? const Icon(Icons.add_reaction_outlined, size: 20)
+                            : Text(
+                                reaction.emoji,
+                                semanticsLabel: reaction.label,
+                              ),
+                        onSelected: (choice) async {
+                          try {
+                            await onReaction!(choice);
+                          } catch (_) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text(
+                                    'No se pudo guardar la reacción.',
+                                  ),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                        itemBuilder: (_) => [
+                          for (final choice in CoupleReaction.values)
+                            if (choice != CoupleReaction.none ||
+                                reaction != CoupleReaction.none)
+                              PopupMenuItem(
+                                value: choice,
+                                child: Text(
+                                  choice == CoupleReaction.none
+                                      ? choice.label
+                                      : '${choice.emoji}  ${choice.label}',
+                                ),
+                              ),
+                        ],
+                      )
+                    else if (reaction != CoupleReaction.none)
+                      Text(reaction.emoji, semanticsLabel: reaction.label),
+                  ],
                 ),
               ],
             ),

@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../pairing/pairing_repository.dart';
+import '../pairing/relationship_updates.dart';
 import 'album_photo.dart';
 
 typedef _Album = ({bool active, List<AlbumPhoto> photos, int pending});
@@ -17,10 +18,17 @@ class SharedAlbumScreen extends StatefulWidget {
   State<SharedAlbumScreen> createState() => _SharedAlbumScreenState();
 }
 
-class _SharedAlbumScreenState extends State<SharedAlbumScreen> {
+class _SharedAlbumScreenState extends State<SharedAlbumScreen>
+    with RelationshipUpdates<SharedAlbumScreen> {
   static const _picker = MethodChannel('onlytwo/album_picker');
   late Future<_Album> _album = widget.repository.loadAlbum();
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    watchRelationship(widget.repository, _refresh);
+  }
 
   Future<void> _refresh() async {
     setState(() => _album = widget.repository.loadAlbum());

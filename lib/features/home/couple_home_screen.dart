@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../couple/couple_activity.dart';
 import '../identity/local_identity_repository.dart';
 import '../pairing/pairing_repository.dart';
+import '../pairing/relationship_updates.dart';
 
 class CoupleHomeScreen extends StatefulWidget {
   const CoupleHomeScreen({
@@ -35,13 +36,14 @@ class CoupleHomeScreen extends StatefulWidget {
 }
 
 class _CoupleHomeScreenState extends State<CoupleHomeScreen>
-    with WidgetsBindingObserver {
+    with WidgetsBindingObserver, RelationshipUpdates<CoupleHomeScreen> {
   late Future<CoupleSummary> _summary = _load();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    watchRelationship(widget.repository, _refresh);
   }
 
   @override

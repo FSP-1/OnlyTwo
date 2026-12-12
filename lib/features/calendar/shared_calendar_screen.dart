@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../pairing/pairing_repository.dart';
+import '../pairing/relationship_updates.dart';
 import 'shared_calendar_event.dart';
 
 const _months = [
@@ -43,11 +44,18 @@ class SharedCalendarScreen extends StatefulWidget {
   State<SharedCalendarScreen> createState() => _SharedCalendarScreenState();
 }
 
-class _SharedCalendarScreenState extends State<SharedCalendarScreen> {
+class _SharedCalendarScreenState extends State<SharedCalendarScreen>
+    with RelationshipUpdates<SharedCalendarScreen> {
   late DateTime _selected = CalendarDetails.civilDay(widget.clock().toLocal());
   late DateTime _month = DateTime.utc(_selected.year, _selected.month);
   late Future<_CalendarView> _calendar = widget.repository.loadCalendar();
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    watchRelationship(widget.repository, _refresh);
+  }
 
   Future<void> _refresh() async {
     final future = widget.repository.loadCalendar();

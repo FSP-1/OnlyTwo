@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:material_ui/material_ui.dart';
 
 import '../pairing/pairing_repository.dart';
+import '../pairing/relationship_updates.dart';
 import 'shared_goal.dart';
 
 typedef _Goals = ({bool active, List<SharedGoal> goals, int pending});
@@ -24,9 +25,16 @@ class SharedGoalsScreen extends StatefulWidget {
   State<SharedGoalsScreen> createState() => _SharedGoalsScreenState();
 }
 
-class _SharedGoalsScreenState extends State<SharedGoalsScreen> {
+class _SharedGoalsScreenState extends State<SharedGoalsScreen>
+    with RelationshipUpdates<SharedGoalsScreen> {
   late Future<_Goals>? _goals = widget.repository?.loadGoals();
   bool _busy = false;
+
+  @override
+  void initState() {
+    super.initState();
+    watchRelationship(widget.repository, _refresh);
+  }
 
   Future<void> _refresh() async {
     final future = widget.repository!.loadGoals();

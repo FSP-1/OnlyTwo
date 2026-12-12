@@ -37,12 +37,6 @@ class MainActivity : FlutterActivity() {
         if (requestCode == AlbumPhotoPicker.REQUEST) albumPhotoPicker?.onResult(resultCode, data)
     }
 
-    override fun onStop() {
-        wifiDirectBridge?.stop()
-        bluetoothBridge?.stop()
-        super.onStop()
-    }
-
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         albumPhotoPicker?.close()
         albumPhotoPicker = null

@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/widgets.dart' show StringCharacters;
 import 'package:uuid/uuid.dart';
 
 import '../../core/communication/encrypted_transport_frame.dart';
@@ -16,6 +17,18 @@ enum ChatTransport {
   final EncryptedTransport encryption;
 
   int get maxTextBytes => encryption.maxPlaintextBytes - _messageIdBytes;
+
+  bool fitsText(String text) => utf8.encode(text).length <= maxTextBytes;
+}
+
+String? chatTextError(String text, int limit) {
+  if (text.trim().isEmpty || text.characters.length > limit) {
+    return 'Escribe entre 1 y $limit caracteres.';
+  }
+  if (utf8.encode(text).length > limit) {
+    return 'Acorta el mensaje para enviarlo por este transporte.';
+  }
+  return null;
 }
 
 enum ChatMessageState { received, unconfirmed, submitted, delivered }
@@ -115,12 +128,8 @@ class ChatPayload {
   List<int> encodeReceipt() => Uuid.parse(id);
 
   List<int> encode(ChatTransport transport) {
-    final bytes = utf8.encode(text);
-    if (text.trim().isEmpty || bytes.length > transport.maxTextBytes) {
-      throw TransportException(
-        'Escribe entre 1 y ${transport.maxTextBytes} bytes de texto.',
-      );
-    }
-    return [...Uuid.parse(id), ...bytes];
+    final error = chatTextError(text, transport.maxTextBytes);
+    if (error != null) throw TransportException(error);
+    return [...Uuid.parse(id), ...utf8.encode(text)];
   }
 }

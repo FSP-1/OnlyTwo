@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../pairing/pairing_repository.dart';
+import '../pairing/relationship_updates.dart';
 import 'relationship_milestone.dart';
 
 typedef _Timeline = ({bool active, List<RelationshipMilestone> milestones});
@@ -25,9 +26,15 @@ class RelationshipTimelineScreen extends StatefulWidget {
       _RelationshipTimelineScreenState();
 }
 
-class _RelationshipTimelineScreenState
-    extends State<RelationshipTimelineScreen> {
+class _RelationshipTimelineScreenState extends State<RelationshipTimelineScreen>
+    with RelationshipUpdates<RelationshipTimelineScreen> {
   late Future<_Timeline>? _timeline = widget.repository?.loadTimeline();
+
+  @override
+  void initState() {
+    super.initState();
+    watchRelationship(widget.repository, _refresh);
+  }
 
   Future<void> _refresh() async {
     final future = widget.repository!.loadTimeline();

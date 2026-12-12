@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math';
 import 'dart:typed_data';
@@ -185,7 +186,7 @@ class PairingRepository {
           transport,
           utf8.encode(text),
         );
-        await _write(prepared.state);
+        await _write(prepared.state, notify: false);
         return prepared.frame;
       });
 
@@ -289,7 +290,7 @@ class PairingRepository {
         ? payload.encodeReceipt()
         : payload.encode(transport);
     final prepared = await _prepareFrame(state, transport.encryption, bytes);
-    await _write(prepared.state);
+    await _write(prepared.state, notify: false);
     return prepared.frame;
   });
 
@@ -681,7 +682,7 @@ class PairingRepository {
         ? ChatPayload(id, '').encodeReceipt()
         : entry.event.encode();
     final prepared = await _prepareFrame(state, transport.encryption, bytes);
-    await _write(prepared.state);
+    await _write(prepared.state, notify: false);
     return prepared.frame;
   });
 
@@ -1089,8 +1090,13 @@ class PairingRepository {
     return state;
   }
 
-  Future<void> _write(_Lifecycle state) =>
-      _storage.write(key: _storageKey, value: state.encode());
+  final _changes = StreamController<bool>.broadcast();
+  Stream<bool> get changes => _changes.stream;
+
+  Future<void> _write(_Lifecycle state, {bool notify = true}) async {
+    await _storage.write(key: _storageKey, value: state.encode());
+    if (notify) _changes.add(state.session?.active == true);
+  }
 
   Future<PairingView> _save(_Lifecycle state) async {
     final view = await _view(state);

@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter/foundation.dart';
 
 import '../couple/couple_activity.dart';
@@ -12,6 +10,8 @@ class PrivateChatController extends ChangeNotifier {
   final PairingRepository _repository;
   final ChatTransport _transport;
   bool _disposed = false;
+  DateTime? lastPartnerActivity;
+  final _submittedSmsEvents = <String>{};
   List<ChatMessage> messages = const [];
   CoupleActivity activity = const CoupleActivity();
 
@@ -33,6 +33,7 @@ class PrivateChatController extends ChangeNotifier {
 
   Future<void> receive(String frame) async {
     if (await _repository.acceptChatMessage(_transport, frame)) {
+      lastPartnerActivity = DateTime.now();
       await refresh();
     }
   }
@@ -51,14 +52,58 @@ class PrivateChatController extends ChangeNotifier {
     }
   }
 
+  bool _eligibleMessage(ChatMessage message, {required bool automatic}) =>
+      message.needsSync &&
+      (message.incoming ||
+          (!automatic ||
+              _transport != ChatTransport.sms ||
+              message.state != ChatMessageState.submitted));
+
+  bool _eligibleEvent(PendingCoupleEvent entry, {required bool automatic}) =>
+      entry.pending &&
+      (_transport != ChatTransport.sms ||
+          (!entry.event.requiresNearby &&
+              (!automatic || !_submittedSmsEvents.contains(entry.event.id))));
+
+  Future<bool> hasPendingAutomaticSync() async {
+    final history = await _repository.loadChat();
+    if (history.any(
+      (message) =>
+          _eligibleMessage(message, automatic: true) &&
+          (message.incoming || _transport.fitsText(message.text)),
+    )) {
+      return true;
+    }
+    final activity = await _repository.loadCoupleActivity();
+    final entries = [...activity.own.values, ...activity.peer.values];
+    if (_transport == ChatTransport.sms) {
+      final activeIds = entries
+          .where((entry) => entry.pending)
+          .map((entry) => entry.event.id)
+          .toSet();
+      _submittedSmsEvents.retainAll(activeIds);
+    }
+    return entries.any((entry) => _eligibleEvent(entry, automatic: true));
+  }
+
   Future<
     ({int sent, int skipped, bool albumHeld, bool journalHeld, bool goalsHeld})
   >
-  synchronize(Future<void> Function(String) submit) async {
+  synchronize(
+    Future<void> Function(String) submit, {
+    bool automatic = false,
+  }) async {
     final history = await _repository.loadChat();
     final pending = [
-      ...history.where((message) => message.incoming && message.needsSync),
-      ...history.where((message) => !message.incoming && message.needsSync),
+      ...history.where(
+        (message) =>
+            message.incoming && _eligibleMessage(message, automatic: automatic),
+      ),
+      ...history.where(
+        (message) =>
+            !message.incoming &&
+            _eligibleMessage(message, automatic: automatic),
+      ),
     ];
     var sent = 0;
     var skipped = 0;
@@ -73,8 +118,7 @@ class PrivateChatController extends ChangeNotifier {
           message.id,
         );
         if (frame == null) {
-          if (!message.incoming &&
-              utf8.encode(message.text).length > maxTextBytes) {
+          if (!message.incoming && !_transport.fitsText(message.text)) {
             skipped++;
           }
           continue;
@@ -111,10 +155,10 @@ class PrivateChatController extends ChangeNotifier {
             ].any((entry) => entry.pending && entry.event.isGoal);
         final pendingEvents = [
           for (final entry in activity.peer.values)
-            if (entry.pending && !(sms && entry.event.requiresNearby))
+            if (_eligibleEvent(entry, automatic: automatic))
               (id: entry.event.id, incoming: true),
           for (final entry in activity.own.values)
-            if (entry.pending && !(sms && entry.event.requiresNearby))
+            if (_eligibleEvent(entry, automatic: automatic))
               (id: entry.event.id, incoming: false),
         ];
         for (final entry in pendingEvents) {
@@ -128,6 +172,8 @@ class PrivateChatController extends ChangeNotifier {
           await submit(frame);
           if (entry.incoming) {
             await _repository.confirmCoupleReceiptSubmission(entry.id);
+          } else if (sms) {
+            _submittedSmsEvents.add(entry.id);
           }
           sent++;
         }

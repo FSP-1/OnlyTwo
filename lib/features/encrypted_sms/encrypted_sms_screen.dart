@@ -1,11 +1,10 @@
-import 'dart:convert';
-
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../chat/chat_history.dart';
 import '../chat/chat_message.dart';
 import '../chat/private_chat_controller.dart';
+import '../chat/transport_session.dart';
 import '../pairing/pairing_repository.dart';
 
 class EncryptedSmsScreen extends StatefulWidget {
@@ -13,10 +12,12 @@ class EncryptedSmsScreen extends StatefulWidget {
     super.key,
     required this.repository,
     this.privateChat = false,
+    this.session,
   });
 
   final PairingRepository repository;
   final bool privateChat;
+  final TransportSession? session;
 
   @override
   State<EncryptedSmsScreen> createState() => _EncryptedSmsScreenState();
@@ -32,14 +33,38 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
   final _destination = TextEditingController();
   final _message = TextEditingController();
 
+  PendingTransportSync? _sync;
+
   @override
   void initState() {
     super.initState();
+    final session = widget.session;
+    final chat = _chat;
+    if (session != null && chat != null) {
+      _sync = PendingTransportSync(
+        repository: widget.repository,
+        session: session,
+        model: _model,
+        chat: chat,
+        isReady: () =>
+            _model.ready &&
+            _model.permissionsGranted &&
+            _EncryptedSmsViewModel.destinationPattern.hasMatch(
+              _destination.text.trim(),
+            ),
+        isBusy: () => _model.busy,
+        hasPending: chat.hasPendingAutomaticSync,
+        synchronize: () =>
+            _model.synchronize(_destination.text.trim(), automatic: true),
+      );
+      _destination.addListener(_sync!.configurationChanged);
+    }
     _model.initialize();
   }
 
   @override
   void dispose() {
+    _sync?.dispose();
     _model.dispose();
     _chat?.dispose();
     _destination.dispose();
@@ -69,7 +94,7 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
             children: [
               Text(
                 widget.privateChat
-                    ? 'Mantén el chat por SMS abierto en ambos móviles. Cada mensaje o acuse usa un SMS y puede tener coste.'
+                    ? 'Cada mensaje o acuse usa un SMS y puede tener coste.'
                     : 'Usa texto de prueba y mantén esta pantalla abierta en ambos móviles. '
                           'Cada envío usa un SMS y puede tener coste.',
               ),
@@ -107,18 +132,18 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
                   autocorrect: false,
                   enableSuggestions: false,
                   maxLines: 2,
+                  inputFormatters: [
+                    LengthLimitingTextInputFormatter(_maxBytes),
+                  ],
                   decoration: InputDecoration(
                     labelText: widget.privateChat
                         ? 'Mensaje'
                         : 'Texto de prueba',
                     helperText:
-                        '${utf8.encode(value.text).length}/$_maxBytes bytes UTF-8',
+                        '${value.text.characters.length}/$_maxBytes caracteres',
                   ),
                   validator: (value) {
-                    final bytes = utf8.encode(value ?? '').length;
-                    return bytes == 0 || bytes > _maxBytes
-                        ? 'Escribe entre 1 y $_maxBytes bytes de texto.'
-                        : null;
+                    return chatTextError(value ?? '', _maxBytes);
                   },
                 ),
               ),
@@ -180,6 +205,7 @@ class _EncryptedSmsViewModel extends ChangeNotifier {
   final PairingRepository _repository;
   final PrivateChatController? _chat;
   bool ready = false;
+  bool permissionsGranted = false;
   bool busy = false;
   bool _disposed = false;
   String status = 'Comprobando el vínculo…';
@@ -195,6 +221,7 @@ class _EncryptedSmsViewModel extends ChangeNotifier {
 
   Future<bool> enable() => _perform('Solicitando permisos…', () async {
     await _channel.invokeMethod<void>('enable');
+    permissionsGranted = true;
     return 'Permisos SMS concedidos.';
   });
 
@@ -221,7 +248,7 @@ class _EncryptedSmsViewModel extends ChangeNotifier {
     });
   }
 
-  Future<bool> synchronize(String destination) =>
+  Future<bool> synchronize(String destination, {bool automatic = false}) =>
       _perform('Sincronizando por SMS…', () async {
         if (!destinationPattern.hasMatch(destination)) {
           throw const TransportException(
@@ -229,7 +256,10 @@ class _EncryptedSmsViewModel extends ChangeNotifier {
           );
         }
         return PrivateChatController.syncStatus(
-          await _chat!.synchronize((frame) => _submit(destination, frame)),
+          await _chat!.synchronize(
+            (frame) => _submit(destination, frame),
+            automatic: automatic,
+          ),
         );
       });
 
