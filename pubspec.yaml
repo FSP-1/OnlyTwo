@@ -42,7 +42,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   uuid: ^4.7.0
   cryptography: ^2.9.0
-
+  nes_ui: ^0.32.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -67,6 +67,13 @@ flutter:
   # included with your application, so that you can use the icons in
   # the material Icons class.
   uses-material-design: true
+  assets:
+    - assets/branding/Icon_OnlyTwo.png
+    - assets/fonts/PressStart2P-OFL.txt
+  fonts:
+    - family: Press Start 2P
+      fonts:
+        - asset: assets/fonts/PressStart2P-Regular.ttf
 
   # To add assets to your application, add an assets section, like this:
   # assets:

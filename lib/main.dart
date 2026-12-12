@@ -1,8 +1,13 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart'
+    show LicenseEntryWithLineBreaks, LicenseRegistry;
+import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import 'features/album/shared_album_screen.dart';
+import 'features/appearance/appearance_settings.dart';
+import 'features/appearance/onlytwo_theme.dart';
 import 'features/bluetooth/bluetooth_screen.dart';
 import 'features/calendar/shared_calendar_screen.dart';
 import 'features/chat/chat_message.dart';
@@ -19,7 +24,15 @@ import 'features/pairing/pairing_screen.dart';
 import 'features/timeline/relationship_timeline_screen.dart';
 import 'features/wifi_direct/wifi_direct_screen.dart';
 
-void main() => runApp(const OnlyTwoApp());
+void main() {
+  LicenseRegistry.addLicense(() async* {
+    final license = await rootBundle.loadString(
+      'assets/fonts/PressStart2P-OFL.txt',
+    );
+    yield LicenseEntryWithLineBreaks(['Press Start 2P'], license);
+  });
+  runApp(const OnlyTwoApp());
+}
 
 class OnlyTwoApp extends StatefulWidget {
   const OnlyTwoApp({super.key});
@@ -30,32 +43,46 @@ class OnlyTwoApp extends StatefulWidget {
 
 class _OnlyTwoAppState extends State<OnlyTwoApp> {
   final _activity = ValueNotifier<int>(0);
+  final _appearance = AppearanceController();
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_appearance.ready);
+  }
 
   @override
   void dispose() {
+    _appearance.dispose();
     _activity.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => MaterialApp(
-    title: 'OnlyTwo',
-    theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.pink)),
-    builder: (_, child) => Listener(
-      onPointerDown: (_) => _activity.value++,
-      onPointerSignal: (_) => _activity.value++,
-      child: child,
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _appearance,
+    builder: (context, _) => MaterialApp(
+      title: 'OnlyTwo',
+      theme: buildOnlyTwoTheme(_appearance.settings, Brightness.light),
+      darkTheme: buildOnlyTwoTheme(_appearance.settings, Brightness.dark),
+      themeMode: _appearance.settings.mode,
+      builder: (_, child) => Listener(
+        onPointerDown: (_) => _activity.value++,
+        onPointerSignal: (_) => _activity.value++,
+        child: child,
+      ),
+      home: _OnlyTwoShell(activity: _activity, appearance: _appearance),
     ),
-    home: _OnlyTwoShell(activity: _activity),
   );
 }
 
 enum _Section { home, chat, couple, settings }
 
 class _OnlyTwoShell extends StatefulWidget {
-  const _OnlyTwoShell({required this.activity});
+  const _OnlyTwoShell({required this.activity, required this.appearance});
 
   final Listenable activity;
+  final AppearanceController appearance;
 
   @override
   State<_OnlyTwoShell> createState() => _OnlyTwoShellState();
@@ -199,6 +226,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
     _Section.settings => LocalProfileScreen(
       identity: _identity,
       pairing: _pairing,
+      appearance: widget.appearance,
     ),
   };
 
