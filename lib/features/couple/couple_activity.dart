@@ -10,16 +10,15 @@ import '../goals/shared_goal.dart';
 import '../journal/journal_entry.dart';
 
 enum CoupleMood {
-  none('Sin estado', ''),
-  happy('De buen ánimo', '😊'),
-  calm('Con calma', '🌿'),
-  talk('Con ganas de hablar', '💬'),
-  hardDay('Día difícil', '💙'),
-  space('Necesito espacio', '🌙');
+  none('Sin estado'),
+  happy('De buen ánimo'),
+  calm('Con calma'),
+  talk('Con ganas de hablar'),
+  hardDay('Día difícil'),
+  space('Necesito espacio');
 
-  const CoupleMood(this.label, this.emoji);
+  const CoupleMood(this.label);
   final String label;
-  final String emoji;
 }
 
 enum CoupleReaction {

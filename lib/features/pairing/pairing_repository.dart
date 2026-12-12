@@ -14,6 +14,7 @@ import '../journal/journal_entry.dart';
 import '../chat/chat_message.dart';
 import '../couple/couple_activity.dart';
 import '../identity/local_identity_repository.dart';
+import '../timeline/relationship_milestone.dart';
 import 'pairing_protocol.dart';
 
 export '../../core/communication/encrypted_transport_frame.dart'
@@ -452,6 +453,39 @@ class PairingRepository {
       ),
     );
   });
+
+  Future<({bool active, List<RelationshipMilestone> milestones})>
+  loadTimeline() => _serial(() async {
+    final state = await _current();
+    final session = state.session;
+    if (session == null || !session.active) {
+      return (active: false, milestones: const <RelationshipMilestone>[]);
+    }
+    return (
+      active: true,
+      milestones: _timeline(
+        _relationshipDates(state.activity, session),
+        state.activity.albumPhotos(),
+        state.activity.journalEntries(),
+      ),
+    );
+  });
+
+  static List<RelationshipMilestone> _relationshipDates(
+    CoupleActivity activity,
+    _Session session,
+  ) => [
+    if (session.linkedAt case final linked?)
+      RelationshipMilestone(MilestoneKind.linked, linked.toLocal()),
+    for (final event in activity.calendarEvents(
+      ownWinsTie: session.role == PairingRole.inviter,
+    ))
+      RelationshipMilestone(
+        MilestoneKind.calendar,
+        event.details.day,
+        title: event.details.title,
+      ),
+  ];
 
   Future<({bool active, List<SharedGoal> goals, int pending})> loadGoals() =>
       _serial(() async {
@@ -917,6 +951,7 @@ class PairingRepository {
         ownWinsTie: current.role == PairingRole.inviter,
       ),
       endedAt: _now,
+      relationshipDates: _relationshipDates(state.activity, current),
       noticeContext: local ? await current.response!.packet.digest() : null,
     );
     final updated = _Lifecycle(
@@ -1215,6 +1250,7 @@ class ArchivedRelationship {
     required this.photos,
     required this.journal,
     required this.goals,
+    required this._relationshipDates,
   });
 
   factory ArchivedRelationship._decode(Object? data) {
@@ -1232,6 +1268,15 @@ class ArchivedRelationship {
         messages: data.containsKey('chat')
             ? ChatMessage.decodeHistory(data['chat'])
             : const [],
+        relationshipDates: switch (data['relationshipDates']) {
+          null => const [],
+          List<Object?> items => List.unmodifiable(
+            items.map(RelationshipMilestone.decode),
+          ),
+          _ => throw const FormatException(
+            'Invalid archived relationship dates',
+          ),
+        },
         goals: switch (data['goals']) {
           null => const [],
           List<Object?> items => List.unmodifiable(
@@ -1266,6 +1311,16 @@ class ArchivedRelationship {
   final List<AlbumPhoto> photos;
   final List<JournalEntry> journal;
   final List<SharedGoal> goals;
+  final List<RelationshipMilestone> _relationshipDates;
+
+  List<RelationshipMilestone> get timeline => _timeline(
+    [
+      ..._relationshipDates,
+      RelationshipMilestone(MilestoneKind.unlinked, endedAt),
+    ],
+    photos,
+    journal,
+  );
 
   DateTime get endedAt => DateTime.fromMillisecondsSinceEpoch(_endedAt);
   bool get endedLocally => _noticeContext != null;
@@ -1275,6 +1330,10 @@ class ArchivedRelationship {
     'peerId': peerId,
     'endedAt': _endedAt,
     'noticeContext': _noticeContext,
+    if (_relationshipDates.isNotEmpty)
+      'relationshipDates': _relationshipDates
+          .map((date) => date.encode())
+          .toList(),
     if (goals.isNotEmpty) 'goals': goals.map((goal) => goal.encode()).toList(),
     if (journal.isNotEmpty)
       'journal': journal.map((entry) => entry.encode()).toList(),
@@ -1284,6 +1343,27 @@ class ArchivedRelationship {
       'chat': messages.map((message) => message.encode()).toList(),
   };
 }
+
+List<RelationshipMilestone> _timeline(
+  List<RelationshipMilestone> dates,
+  List<AlbumPhoto> photos,
+  List<JournalEntry> journal,
+) => List.unmodifiable(
+  <RelationshipMilestone>[
+    ...dates,
+    for (final photo in photos)
+      RelationshipMilestone(
+        MilestoneKind.photo,
+        photo.createdAt.toLocal(),
+        title: photo.caption.isEmpty ? null : photo.caption,
+      ),
+    for (final entry in journal)
+      RelationshipMilestone(
+        MilestoneKind.journal,
+        entry.note.createdAt.toLocal(),
+      ),
+  ]..sort(RelationshipMilestone.newestFirst),
+);
 
 class _Lifecycle {
   const _Lifecycle({

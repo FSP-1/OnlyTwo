@@ -15,6 +15,7 @@ class CoupleHomeScreen extends StatefulWidget {
     this.onAlbum,
     this.onJournal,
     this.onGoals,
+    this.onTimeline,
     this.clock = DateTime.now,
   });
 
@@ -26,6 +27,7 @@ class CoupleHomeScreen extends StatefulWidget {
   final VoidCallback? onAlbum;
   final VoidCallback? onJournal;
   final VoidCallback? onGoals;
+  final VoidCallback? onTimeline;
   final DateTime Function() clock;
 
   @override
@@ -80,9 +82,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
           children: [
             for (final mood in CoupleMood.values)
               ListTile(
-                leading: mood == CoupleMood.none
-                    ? const Icon(Icons.do_not_disturb_on_outlined)
-                    : Text(mood.emoji),
+                leading: Icon(_moodIcon(mood)),
                 title: Text(mood.label),
                 selected: mood == current,
                 onTap: () => Navigator.pop(context, mood),
@@ -299,6 +299,16 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                         onTap: widget.onGoals!,
                       ),
                     ),
+                  if (active && widget.onTimeline != null)
+                    SizedBox(
+                      width: width,
+                      child: _Shortcut(
+                        icon: Icons.timeline,
+                        title: 'Línea del tiempo',
+                        detail: 'Vuestra historia',
+                        onTap: widget.onTimeline!,
+                      ),
+                    ),
                   if (active && widget.onAlbum != null)
                     SizedBox(
                       width: width,
@@ -337,15 +347,32 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
   }
 }
 
+IconData _moodIcon(CoupleMood mood) => switch (mood) {
+  CoupleMood.none => Icons.do_not_disturb_on_outlined,
+  CoupleMood.happy => Icons.sentiment_satisfied_alt_outlined,
+  CoupleMood.calm => Icons.spa_outlined,
+  CoupleMood.talk => Icons.chat_bubble_outline,
+  CoupleMood.hardDay => Icons.favorite_border,
+  CoupleMood.space => Icons.dark_mode_outlined,
+};
+
 class _MoodCard extends StatelessWidget {
   const _MoodCard({required this.activity, required this.onEdit});
 
   final CoupleActivity activity;
   final VoidCallback onEdit;
 
-  String _label(CoupleMood mood) => mood == CoupleMood.none
-      ? 'Sin compartir'
-      : '${mood.emoji}  ${mood.label}';
+  Widget _status(String person, CoupleMood mood) => Row(
+    children: [
+      Icon(_moodIcon(mood), size: 18),
+      const SizedBox(width: 8),
+      Expanded(
+        child: Text(
+          '$person · ${mood == CoupleMood.none ? 'Sin compartir' : mood.label}',
+        ),
+      ),
+    ],
+  );
 
   @override
   Widget build(BuildContext context) => Card(
@@ -357,9 +384,9 @@ class _MoodCard extends StatelessWidget {
         children: [
           Text('Cómo estamos', style: Theme.of(context).textTheme.titleMedium),
           const SizedBox(height: 8),
-          Text('Mi estado · ${_label(activity.ownMood)}'),
+          _status('Mi estado', activity.ownMood),
           const SizedBox(height: 4),
-          Text('Mi pareja · ${_label(activity.peerMood)}'),
+          _status('Mi pareja', activity.peerMood),
           if (activity.ownMoodPending) ...[
             const SizedBox(height: 8),
             const Text('Pendiente de sincronizar desde el chat.'),

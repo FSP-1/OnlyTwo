@@ -159,9 +159,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Editar mi estado'));
     await tester.pumpAndSettle();
+    expect(find.byIcon(Icons.spa_outlined), findsOneWidget);
+    expect(find.byIcon(Icons.dark_mode_outlined), findsOneWidget);
     await tester.tap(find.text('Con calma'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Mi estado · 🌿  Con calma'), findsOneWidget);
+    expect(find.text('Mi estado · Con calma'), findsOneWidget);
+    expect(find.byIcon(Icons.spa_outlined), findsOneWidget);
     expect(
       find.text('Pendiente de sincronizar desde el chat.'),
       findsOneWidget,

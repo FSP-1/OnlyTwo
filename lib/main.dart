@@ -10,6 +10,7 @@ import 'features/identity/local_profile_screen.dart';
 import 'features/journal/couple_journal_screen.dart';
 import 'features/pairing/pairing_repository.dart';
 import 'features/pairing/pairing_screen.dart';
+import 'features/timeline/relationship_timeline_screen.dart';
 
 void main() => runApp(const OnlyTwoApp());
 
@@ -45,6 +46,12 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
       _section = section;
     });
   }
+
+  void _openTimeline() => Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => RelationshipTimelineScreen(repository: _pairing),
+    ),
+  );
 
   Future<void> _openGoals() async {
     final useChat = await Navigator.of(context).push(
@@ -94,6 +101,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
         onAlbum: _openAlbum,
         onJournal: _openJournal,
         onGoals: _openGoals,
+        onTimeline: _openTimeline,
       ),
       _Section.chat => PrivateChatScreen(repository: _pairing),
       _Section.couple => PairingScreen(repository: _pairing),

@@ -5,6 +5,7 @@ import '../album/shared_album_screen.dart';
 import '../chat/chat_history.dart';
 import '../goals/shared_goals_screen.dart';
 import '../journal/couple_journal_screen.dart';
+import '../timeline/relationship_timeline_screen.dart';
 import 'pairing_repository.dart';
 
 class PairingScreen extends StatefulWidget {
@@ -254,6 +255,16 @@ class _PairingScreenState extends State<PairingScreen> {
         const SizedBox(height: 8),
         const Text('Instalación anterior'),
         SelectableText(archive.peerId),
+        TextButton(
+          onPressed: () => Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => RelationshipTimelineScreen.archived(
+                milestones: archive.timeline,
+              ),
+            ),
+          ),
+          child: const Text('Ver línea del tiempo'),
+        ),
         if (archive.goals.isNotEmpty)
           TextButton(
             onPressed: () => Navigator.of(context).push(
