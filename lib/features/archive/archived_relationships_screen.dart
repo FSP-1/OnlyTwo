@@ -18,9 +18,13 @@ String _closedAt(BuildContext context, ArchivedRelationship archive) {
   return '$date · $time';
 }
 
-String _closureSource(ArchivedRelationship archive) => archive.endedLocally
-    ? 'Desvinculada en este móvil'
-    : 'Desvinculada por la otra persona';
+String _closureSource(ArchivedRelationship archive) {
+  if (archive.capturedWhileActive) return 'Copia de un vínculo activo';
+  if (archive.imported) return 'Relación cerrada, recuperada de una copia';
+  return archive.endedLocally
+      ? 'Desvinculada en este móvil'
+      : 'Desvinculada por la otra persona';
+}
 
 class ArchivedRelationshipsScreen extends StatelessWidget {
   const ArchivedRelationshipsScreen({

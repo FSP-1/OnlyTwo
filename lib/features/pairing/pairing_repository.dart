@@ -909,6 +909,68 @@ class PairingRepository {
     return (bytes: bytes, state: state.withCounters(transport, accepted));
   }
 
+  static const _historyFormat = 'onlytwo-history-v1';
+
+  Future<String> exportHistory() => _serial(() async {
+    final state = await _current();
+    final session = state.session;
+    return jsonEncode({
+      'format': _historyFormat,
+      'relationships': [
+        if (session?.active == true)
+          _historyEntry(
+            state,
+            session!,
+            capturedWhileActive: true,
+          )._toJson(portable: true),
+        for (final archive in state.archives) archive._toJson(portable: true),
+      ],
+    });
+  });
+
+  Future<int> restoreHistory(String contents) => _serial(() async {
+    final document = jsonDecode(contents);
+    if (document case {
+      'format': _historyFormat,
+      'relationships': List<Object?> items,
+    }) {
+      final state = await _current();
+      final known = {
+        for (final archive in state.archives) archive.relationshipId,
+        if (state.session case final session?) session.invite.sessionId,
+      };
+      final additions = <ArchivedRelationship>[];
+      for (final item in items) {
+        if (item is! Map<String, Object?>) {
+          throw const FormatException(
+            'Hay una relación no válida en la copia.',
+          );
+        }
+        final archive = ArchivedRelationship._decode({
+          ...item,
+          'noticeContext': null,
+          'imported': true,
+        });
+        if (!Uuid.isValidUUID(fromString: archive.relationshipId) ||
+            !Uuid.isValidUUID(fromString: archive.peerId) ||
+            archive._endedAt < 0 ||
+            archive._endedAt > 253402300799999) {
+          throw const FormatException(
+            'Hay una relación no válida en la copia.',
+          );
+        }
+        if (known.add(archive.relationshipId)) additions.add(archive);
+      }
+      if (additions.isNotEmpty) {
+        final archives = [...state.archives, ...additions]
+          ..sort((a, b) => b._endedAt.compareTo(a._endedAt));
+        await _write(state.withArchives(List.unmodifiable(archives)));
+      }
+      return additions.length;
+    }
+    throw const FormatException('Los datos de la copia no son compatibles.');
+  });
+
   Future<PairingView> unlink() => _serial(() async {
     final state = await _current();
     final current = state.session;
@@ -959,23 +1021,9 @@ class PairingRepository {
     _Session current, {
     required bool local,
   }) async {
-    final archive = ArchivedRelationship._(
-      relationshipId: current.invite.sessionId,
-      peerId: current.peer!.installationId,
-      messages: state.messages,
-      reactions: Map.unmodifiable({
-        for (final message in state.messages)
-          if (state.activity.reactionFor(message.id, incoming: message.incoming)
-              case final reaction when reaction != CoupleReaction.none)
-            message.id: reaction,
-      }),
-      photos: state.activity.albumPhotos(),
-      journal: state.activity.journalEntries(),
-      goals: state.activity.goals(
-        ownWinsTie: current.role == PairingRole.inviter,
-      ),
-      endedAt: _now,
-      relationshipDates: _relationshipDates(state.activity, current),
+    final archive = _historyEntry(
+      state,
+      current,
       noticeContext: local ? await current.response!.packet.digest() : null,
     );
     final updated = _Lifecycle(
@@ -984,6 +1032,32 @@ class PairingRepository {
     await _write(updated);
     return _view(updated);
   }
+
+  ArchivedRelationship _historyEntry(
+    _Lifecycle state,
+    _Session current, {
+    String? noticeContext,
+    bool capturedWhileActive = false,
+  }) => ArchivedRelationship._(
+    relationshipId: current.invite.sessionId,
+    peerId: current.peer!.installationId,
+    messages: state.messages,
+    reactions: Map.unmodifiable({
+      for (final message in state.messages)
+        if (state.activity.reactionFor(message.id, incoming: message.incoming)
+            case final reaction when reaction != CoupleReaction.none)
+          message.id: reaction,
+    }),
+    photos: state.activity.albumPhotos(),
+    journal: state.activity.journalEntries(),
+    goals: state.activity.goals(
+      ownWinsTie: current.role == PairingRole.inviter,
+    ),
+    endedAt: _now,
+    relationshipDates: _relationshipDates(state.activity, current),
+    noticeContext: noticeContext,
+    capturedWhileActive: capturedWhileActive,
+  );
 
   Future<_Session> _acceptInvite(_Lifecycle state, PairingPacket packet) async {
     final invite = PairingOffer(packet, PairingRole.inviter);
@@ -1287,6 +1361,8 @@ class ArchivedRelationship {
     required this.journal,
     required this.goals,
     required this._relationshipDates,
+    this.capturedWhileActive = false,
+    this.imported = false,
   });
 
   factory ArchivedRelationship._decode(Object? data) {
@@ -1301,6 +1377,8 @@ class ArchivedRelationship {
         peerId: peer,
         endedAt: ended,
         noticeContext: context,
+        capturedWhileActive: data['capturedWhileActive'] == true,
+        imported: data['imported'] == true,
         messages: data.containsKey('chat')
             ? ChatMessage.decodeHistory(data['chat'])
             : const [],
@@ -1359,11 +1437,14 @@ class ArchivedRelationship {
   final List<JournalEntry> journal;
   final List<SharedGoal> goals;
   final List<RelationshipMilestone> _relationshipDates;
+  final bool capturedWhileActive;
+  final bool imported;
 
   List<RelationshipMilestone> get timeline => _timeline(
     [
       ..._relationshipDates,
-      RelationshipMilestone(MilestoneKind.unlinked, endedAt),
+      if (!capturedWhileActive)
+        RelationshipMilestone(MilestoneKind.unlinked, endedAt),
     ],
     photos,
     journal,
@@ -1372,11 +1453,13 @@ class ArchivedRelationship {
   DateTime get endedAt => DateTime.fromMillisecondsSinceEpoch(_endedAt);
   bool get endedLocally => _noticeContext != null;
 
-  Map<String, Object?> _toJson() => {
+  Map<String, Object?> _toJson({bool portable = false}) => {
     'relationshipId': relationshipId,
     'peerId': peerId,
     'endedAt': _endedAt,
-    'noticeContext': _noticeContext,
+    'noticeContext': portable ? null : _noticeContext,
+    if (capturedWhileActive) 'capturedWhileActive': true,
+    if (imported) 'imported': true,
     if (_relationshipDates.isNotEmpty)
       'relationshipDates': _relationshipDates
           .map((date) => date.encode())
@@ -1391,7 +1474,12 @@ class ArchivedRelationship {
         (id, reaction) => MapEntry(id, reaction.index),
       ),
     if (messages.isNotEmpty)
-      'chat': messages.map((message) => message.encode()).toList(),
+      'chat': messages
+          .map(
+            (message) =>
+                (portable ? message.update(message.state) : message).encode(),
+          )
+          .toList(),
   };
 }
 
@@ -1476,6 +1564,14 @@ class _Lifecycle {
       activity: sameActiveSession ? activity : const CoupleActivity(),
     );
   }
+
+  _Lifecycle withArchives(List<ArchivedRelationship> archives) => _Lifecycle(
+    session: session,
+    archives: archives,
+    counters: counters,
+    messages: messages,
+    activity: activity,
+  );
 
   _Lifecycle withCounters(
     EncryptedTransport transport,

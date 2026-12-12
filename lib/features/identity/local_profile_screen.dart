@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../backup/local_backup_screen.dart';
 import '../bluetooth/bluetooth_screen.dart';
 import '../chat/private_chat_screen.dart';
 import '../encrypted_sms/encrypted_sms_screen.dart';
@@ -143,6 +144,18 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
                   const SizedBox(height: 8),
                   Semantics(liveRegion: true, child: Text(_model.status!)),
                 ],
+                const SizedBox(height: 16),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: const Icon(Icons.folder_outlined),
+                  title: const Text('Datos y copias'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => LocalBackupScreen(repository: _pairing),
+                    ),
+                  ),
+                ),
                 const SizedBox(height: 16),
                 const Text('Identificador de instalación'),
                 const SizedBox(height: 8),
