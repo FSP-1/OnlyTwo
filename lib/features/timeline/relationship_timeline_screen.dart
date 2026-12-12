@@ -38,7 +38,9 @@ class _RelationshipTimelineScreenState extends State<RelationshipTimelineScreen>
 
   Future<void> _refresh() async {
     final future = widget.repository!.loadTimeline();
-    setState(() => _timeline = future);
+    setState(() {
+      _timeline = future;
+    });
     try {
       await future;
     } catch (_) {

@@ -7,9 +7,10 @@ import 'chat_message.dart';
 import 'private_chat_controller.dart';
 
 class TransportSession extends ChangeNotifier {
-  TransportSession(this.transport);
+  TransportSession(this.transport, {required this.activity});
 
   final ChatTransport transport;
+  final Listenable activity;
   bool _ready = false;
   DateTime? _lastActivity;
 
@@ -40,9 +41,15 @@ class PendingTransportSync {
     required this.isBusy,
     required this.hasPending,
     required this.synchronize,
-    this.interval = const Duration(seconds: 10),
   }) {
-    _subscription = repository.changes.listen((_) => _evaluate());
+    _subscription = repository.changes.listen((change) {
+      if (change.wakeSync) {
+        _recordActivity();
+      } else {
+        _evaluate();
+      }
+    });
+    session.activity.addListener(_recordActivity);
     _lifecycle = AppLifecycleListener(onStateChange: (_) => _evaluate());
     model.addListener(_evaluate);
     chat.addListener(_evaluate);
@@ -56,30 +63,52 @@ class PendingTransportSync {
   final bool Function() isBusy;
   final Future<bool> Function() hasPending;
   final Future<bool> Function() synchronize;
-  final Duration interval;
+  static const _interval = Duration(seconds: 3);
+  static const _idleTimeout = Duration(seconds: 10);
 
-  late final StreamSubscription<bool> _subscription;
+  late final StreamSubscription<RelationshipChange> _subscription;
   late final AppLifecycleListener _lifecycle;
   Timer? _timer;
+  Timer? _idleTimer;
+  bool _wasReady = false;
   bool _disposed = false;
   bool _checking = false;
   bool _changedWhileChecking = false;
   bool _sending = false;
 
-  bool get _eligible {
+  bool get _eligible => !_sending && _canRun;
+
+  bool get _canRun {
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     return !_disposed &&
+        _idleTimer != null &&
         isReady() &&
         !isBusy() &&
-        !_sending &&
         (lifecycle == null || lifecycle == AppLifecycleState.resumed);
   }
 
-  void configurationChanged() => _evaluate();
+  void configurationChanged() => _recordActivity();
+
+  void _openActivityWindow() {
+    _idleTimer?.cancel();
+    _idleTimer = Timer(_idleTimeout, () {
+      _idleTimer = null;
+      _stopTimer();
+    });
+  }
+
+  void _recordActivity() {
+    if (_disposed) return;
+    _openActivityWindow();
+    _evaluate();
+  }
 
   void _evaluate() {
     if (_disposed) return;
-    session.update(ready: isReady(), lastActivity: chat.lastPartnerActivity);
+    final ready = isReady();
+    if (ready && !_wasReady) _openActivityWindow();
+    _wasReady = ready;
+    session.update(ready: ready, lastActivity: chat.lastPartnerActivity);
     if (!_eligible) {
       _stopTimer();
       return;
@@ -98,7 +127,7 @@ class PendingTransportSync {
       if (!_eligible || !pending) {
         _stopTimer();
       } else {
-        _timer ??= Timer(interval, () {
+        _timer ??= Timer(_interval, () {
           _timer = null;
           unawaited(_send());
         });
@@ -118,13 +147,7 @@ class PendingTransportSync {
     if (!_eligible) return;
     _sending = true;
     try {
-      if (await hasPending() &&
-          !_disposed &&
-          isReady() &&
-          !isBusy() &&
-          (WidgetsBinding.instance.lifecycleState == null ||
-              WidgetsBinding.instance.lifecycleState ==
-                  AppLifecycleState.resumed)) {
+      if (await hasPending() && _canRun) {
         await synchronize();
       }
     } catch (_) {
@@ -143,6 +166,8 @@ class PendingTransportSync {
   void dispose() {
     _disposed = true;
     _stopTimer();
+    _idleTimer?.cancel();
+    session.activity.removeListener(_recordActivity);
     model.removeListener(_evaluate);
     chat.removeListener(_evaluate);
     unawaited(_subscription.cancel());

@@ -5,7 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'pairing_repository.dart';
 
 mixin RelationshipUpdates<T extends StatefulWidget> on State<T> {
-  StreamSubscription<bool>? _relationshipUpdates;
+  StreamSubscription<RelationshipChange>? _relationshipUpdates;
 
   void watchRelationship(
     PairingRepository? repository,

@@ -21,21 +21,41 @@ import 'features/wifi_direct/wifi_direct_screen.dart';
 
 void main() => runApp(const OnlyTwoApp());
 
-class OnlyTwoApp extends StatelessWidget {
+class OnlyTwoApp extends StatefulWidget {
   const OnlyTwoApp({super.key});
+
+  @override
+  State<OnlyTwoApp> createState() => _OnlyTwoAppState();
+}
+
+class _OnlyTwoAppState extends State<OnlyTwoApp> {
+  final _activity = ValueNotifier<int>(0);
+
+  @override
+  void dispose() {
+    _activity.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'OnlyTwo',
     theme: ThemeData(colorScheme: ColorScheme.fromSeed(seedColor: Colors.pink)),
-    home: const _OnlyTwoShell(),
+    builder: (_, child) => Listener(
+      onPointerDown: (_) => _activity.value++,
+      onPointerSignal: (_) => _activity.value++,
+      child: child,
+    ),
+    home: _OnlyTwoShell(activity: _activity),
   );
 }
 
 enum _Section { home, chat, couple, settings }
 
 class _OnlyTwoShell extends StatefulWidget {
-  const _OnlyTwoShell();
+  const _OnlyTwoShell({required this.activity});
+
+  final Listenable activity;
 
   @override
   State<_OnlyTwoShell> createState() => _OnlyTwoShellState();
@@ -47,13 +67,13 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
 
   _Section _section = _Section.home;
   TransportSession? _transport;
-  late final StreamSubscription<bool> _relationship;
+  late final StreamSubscription<RelationshipChange> _relationship;
 
   @override
   void initState() {
     super.initState();
-    _relationship = _pairing.changes.listen((active) {
-      if (!active && _transport != null) _disconnect();
+    _relationship = _pairing.changes.listen((change) {
+      if (!change.active && _transport != null) _disconnect();
     });
   }
 
@@ -66,7 +86,9 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
 
   void _useTransport(ChatTransport transport) {
     if (_transport != null) return;
-    setState(() => _transport = TransportSession(transport));
+    setState(
+      () => _transport = TransportSession(transport, activity: widget.activity),
+    );
   }
 
   void _disconnect() {
@@ -112,7 +134,10 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
   Future<void> _openGoals() async {
     final useChat = await Navigator.of(context).push(
       MaterialPageRoute<bool>(
-        builder: (_) => SharedGoalsScreen(repository: _pairing),
+        builder: (_) => SharedGoalsScreen(
+          repository: _pairing,
+          automaticSync: _transport != null,
+        ),
       ),
     );
     if (mounted && useChat == true) _select(_Section.chat);
@@ -121,7 +146,10 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
   Future<void> _openJournal() async {
     final useChat = await Navigator.of(context).push(
       MaterialPageRoute<bool>(
-        builder: (_) => CoupleJournalScreen(repository: _pairing),
+        builder: (_) => CoupleJournalScreen(
+          repository: _pairing,
+          automaticSync: _transport != null,
+        ),
       ),
     );
     if (mounted && useChat == true) _select(_Section.chat);
@@ -130,7 +158,10 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
   Future<void> _openAlbum() async {
     final useChat = await Navigator.of(context).push(
       MaterialPageRoute<bool>(
-        builder: (_) => SharedAlbumScreen(repository: _pairing),
+        builder: (_) => SharedAlbumScreen(
+          repository: _pairing,
+          automaticSync: _transport != null,
+        ),
       ),
     );
     if (mounted && useChat == true) _select(_Section.chat);
@@ -139,7 +170,10 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
   Future<void> _openCalendar() async {
     final useChat = await Navigator.of(context).push(
       MaterialPageRoute<bool>(
-        builder: (_) => SharedCalendarScreen(repository: _pairing),
+        builder: (_) => SharedCalendarScreen(
+          repository: _pairing,
+          automaticSync: _transport != null,
+        ),
       ),
     );
     if (mounted && useChat == true) _select(_Section.chat);

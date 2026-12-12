@@ -35,9 +35,11 @@ class SharedCalendarScreen extends StatefulWidget {
     super.key,
     required this.repository,
     this.clock = DateTime.now,
+    this.automaticSync = false,
   });
 
   final PairingRepository repository;
+  final bool automaticSync;
   final DateTime Function() clock;
 
   @override
@@ -235,10 +237,11 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
                         ? '1 cambio pendiente de sincronizar'
                         : '${calendar.pending} cambios pendientes de sincronizar',
                   ),
-                  OutlinedButton(
-                    onPressed: () => Navigator.pop(context, true),
-                    child: const Text('Ir al chat'),
-                  ),
+                  if (!widget.automaticSync)
+                    OutlinedButton(
+                      onPressed: () => Navigator.pop(context, true),
+                      child: const Text('Ir al chat'),
+                    ),
                 ],
               ],
             ),

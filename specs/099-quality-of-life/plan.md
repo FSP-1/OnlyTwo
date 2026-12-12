@@ -1,6 +1,7 @@
 # Plan — Spec 099
 
 1. Mantener el transporte seleccionado en la navegación principal y reutilizar las pantallas y canales existentes. Liberar la sesión explícitamente o al desvincular.
-2. Señalar actividad autenticada de la pareja y habilitar reintentos solo cuando el transporte esté listo, la app activa y haya trabajo elegible.
-3. Contar caracteres visibles en el editor, conservar las validaciones del sobre y colocar las reacciones en el pie de la burbuja.
-4. Verificar los casos nuevos con canales simulados. Las pruebas bidireccionales en Android real se mantienen pendientes.
+2. Señalar actividad de la pareja. Usar una ventana de 10 segundos reiniciada por la interacción o por datos que requieren intercambiar cambios. Programar envíos a intervalos de 3 segundos solo mientras el transporte esté listo y haya trabajo elegible. Las confirmaciones locales de los reintentos no prolongan la ventana.
+3. Notificar a las vistas abiertas cuando el registro cambia y ocultar el acceso al chat mientras haya un transporte seleccionado.
+4. Contar caracteres visibles en el editor, conservar las validaciones del sobre y colocar las reacciones en el pie de la burbuja.
+5. Verificar los casos nuevos con canales simulados. Las pruebas bidireccionales en Android real se mantienen pendientes.

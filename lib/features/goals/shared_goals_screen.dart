@@ -12,13 +12,16 @@ class SharedGoalsScreen extends StatefulWidget {
   const SharedGoalsScreen({
     super.key,
     required PairingRepository this.repository,
+    this.automaticSync = false,
   }) : archivedGoals = const [];
 
   const SharedGoalsScreen.archived({super.key, required List<SharedGoal> goals})
     : repository = null,
+      automaticSync = false,
       archivedGoals = goals;
 
   final PairingRepository? repository;
+  final bool automaticSync;
   final List<SharedGoal> archivedGoals;
 
   @override
@@ -38,7 +41,9 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
 
   Future<void> _refresh() async {
     final future = widget.repository!.loadGoals();
-    setState(() => _goals = future);
+    setState(() {
+      _goals = future;
+    });
     try {
       await future;
     } catch (_) {
@@ -230,12 +235,13 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
                                 ? '1 cambio pendiente'
                                 : '${state.pending} cambios pendientes',
                           ),
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => Navigator.pop(context, true),
-                            child: const Text('Ir al chat para sincronizar'),
-                          ),
+                          if (!widget.automaticSync)
+                            TextButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () => Navigator.pop(context, true),
+                              child: const Text('Ir al chat para sincronizar'),
+                            ),
                         ],
                       ],
                     ),

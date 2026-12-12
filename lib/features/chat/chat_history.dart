@@ -54,6 +54,24 @@ class ChatHistory extends StatelessWidget {
   }
 }
 
+class _ReactionBadge extends StatelessWidget {
+  const _ReactionBadge(this.reaction);
+
+  final CoupleReaction reaction;
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    width: 40,
+    height: 24,
+    child: Align(
+      alignment: Alignment.centerRight,
+      child: reaction == CoupleReaction.none
+          ? const Icon(Icons.add_reaction_outlined, size: 18)
+          : Text(reaction.emoji, semanticsLabel: reaction.label),
+    ),
+  );
+}
+
 class _Bubble extends StatelessWidget {
   const _Bubble({
     required this.message,
@@ -103,7 +121,6 @@ class _Bubble extends StatelessWidget {
               children: [
                 SelectableText(message.text),
                 Row(
-                  crossAxisAlignment: CrossAxisAlignment.end,
                   children: [
                     Expanded(
                       child: Padding(
@@ -118,12 +135,7 @@ class _Bubble extends StatelessWidget {
                       PopupMenuButton<CoupleReaction>(
                         padding: EdgeInsets.zero,
                         tooltip: 'Reaccionar',
-                        icon: reaction == CoupleReaction.none
-                            ? const Icon(Icons.add_reaction_outlined, size: 20)
-                            : Text(
-                                reaction.emoji,
-                                semanticsLabel: reaction.label,
-                              ),
+                        child: _ReactionBadge(reaction),
                         onSelected: (choice) async {
                           try {
                             await onReaction!(choice);
@@ -154,7 +166,7 @@ class _Bubble extends StatelessWidget {
                         ],
                       )
                     else if (reaction != CoupleReaction.none)
-                      Text(reaction.emoji, semanticsLabel: reaction.label),
+                      _ReactionBadge(reaction),
                   ],
                 ),
               ],

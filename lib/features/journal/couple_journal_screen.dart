@@ -12,15 +12,18 @@ class CoupleJournalScreen extends StatefulWidget {
   const CoupleJournalScreen({
     super.key,
     required PairingRepository this.repository,
+    this.automaticSync = false,
   }) : archivedEntries = const [];
 
   const CoupleJournalScreen.archived({
     super.key,
     required List<JournalEntry> entries,
   }) : repository = null,
+       automaticSync = false,
        archivedEntries = entries;
 
   final PairingRepository? repository;
+  final bool automaticSync;
   final List<JournalEntry> archivedEntries;
 
   @override
@@ -40,7 +43,9 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
 
   Future<void> _refresh() async {
     final future = widget.repository!.loadJournal();
-    setState(() => _journal = future);
+    setState(() {
+      _journal = future;
+    });
     try {
       await future;
     } catch (_) {
@@ -206,12 +211,13 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
                                 ? '1 cambio pendiente'
                                 : '${journal.pending} cambios pendientes',
                           ),
-                          TextButton(
-                            onPressed: _busy
-                                ? null
-                                : () => Navigator.pop(context, true),
-                            child: const Text('Ir al chat para sincronizar'),
-                          ),
+                          if (!widget.automaticSync)
+                            TextButton(
+                              onPressed: _busy
+                                  ? null
+                                  : () => Navigator.pop(context, true),
+                              child: const Text('Ir al chat para sincronizar'),
+                            ),
                         ],
                       ],
                     ),

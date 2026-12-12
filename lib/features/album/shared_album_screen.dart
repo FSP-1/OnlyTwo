@@ -10,9 +10,14 @@ import 'album_photo.dart';
 typedef _Album = ({bool active, List<AlbumPhoto> photos, int pending});
 
 class SharedAlbumScreen extends StatefulWidget {
-  const SharedAlbumScreen({super.key, required this.repository});
+  const SharedAlbumScreen({
+    super.key,
+    required this.repository,
+    this.automaticSync = false,
+  });
 
   final PairingRepository repository;
+  final bool automaticSync;
 
   @override
   State<SharedAlbumScreen> createState() => _SharedAlbumScreenState();
@@ -31,8 +36,11 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
   }
 
   Future<void> _refresh() async {
-    setState(() => _album = widget.repository.loadAlbum());
-    await _album;
+    final future = widget.repository.loadAlbum();
+    setState(() {
+      _album = future;
+    });
+    await future;
   }
 
   Future<void> _change(Future<void> Function() action) async {
@@ -133,12 +141,13 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
                           ? '1 cambio pendiente'
                           : '${album.pending} cambios pendientes',
                     ),
-                    TextButton(
-                      onPressed: _busy
-                          ? null
-                          : () => Navigator.pop(context, true),
-                      child: const Text('Ir al chat para sincronizar'),
-                    ),
+                    if (!widget.automaticSync)
+                      TextButton(
+                        onPressed: _busy
+                            ? null
+                            : () => Navigator.pop(context, true),
+                        child: const Text('Ir al chat para sincronizar'),
+                      ),
                   ],
                 ],
               ),

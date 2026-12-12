@@ -26,6 +26,8 @@ export '../../core/communication/encrypted_transport_frame.dart'
         maxWifiDirectPlaintextBytes;
 export 'pairing_protocol.dart' show PairingException, maxPairingCodeLength;
 
+typedef RelationshipChange = ({bool active, bool wakeSync});
+
 enum PairingStage {
   idle,
   waitingForResponse,
@@ -234,6 +236,7 @@ class PairingRepository {
           state: ChatMessageState.unconfirmed,
         ),
       ]),
+      wakeSync: true,
     );
     return (id: payload.id, frame: prepared.frame);
   });
@@ -257,6 +260,7 @@ class PairingRepository {
           state: ChatMessageState.unconfirmed,
         ),
       ]),
+      wakeSync: true,
     );
   });
 
@@ -363,7 +367,7 @@ class PairingRepository {
       );
       activity = activity.set(event, incoming: false, pending: true);
     }
-    await _write(state.withActivity(activity));
+    await _write(state.withActivity(activity), wakeSync: true);
   });
 
   Future<void> removeAlbumPhoto(String id) => _serial(() async {
@@ -379,6 +383,7 @@ class PairingRepository {
       state.withActivity(
         state.activity.removeAlbumPhoto(event, incoming: false),
       ),
+      wakeSync: true,
     );
   });
 
@@ -452,6 +457,7 @@ class PairingRepository {
       state.withActivity(
         state.activity.set(event, incoming: false, pending: true),
       ),
+      wakeSync: true,
     );
   });
 
@@ -558,6 +564,7 @@ class PairingRepository {
       state.withActivity(
         state.activity.set(event, incoming: false, pending: true),
       ),
+      wakeSync: true,
     );
   });
 
@@ -621,6 +628,7 @@ class PairingRepository {
       state.withActivity(
         state.activity.set(event, incoming: false, pending: true),
       ),
+      wakeSync: true,
     );
   });
 
@@ -660,6 +668,7 @@ class PairingRepository {
           state.withActivity(
             state.activity.set(event, incoming: false, pending: true),
           ),
+          wakeSync: true,
         );
       });
 
@@ -716,12 +725,14 @@ class PairingRepository {
         updated.withActivity(
           activity.set(previous, incoming: true, pending: true),
         ),
+        wakeSync: true,
       );
       return false;
     }
     if (part == null) {
       await _write(
         updated.withActivity(activity.removeAlbumPhoto(event, incoming: true)),
+        wakeSync: true,
       );
       return true;
     }
@@ -732,7 +743,7 @@ class PairingRepository {
     if (complete && changed.albumPhoto(id, incoming: true) == null) {
       return false;
     }
-    await _write(updated.withActivity(changed));
+    await _write(updated.withActivity(changed), wakeSync: true);
     return complete;
   }
 
@@ -789,7 +800,10 @@ class PairingRepository {
     final activity = changed || sameEvent
         ? updated.activity.set(event, incoming: true, pending: true)
         : updated.activity;
-    await _write(updated.withActivity(activity));
+    await _write(
+      updated.withActivity(activity),
+      wakeSync: changed || sameEvent,
+    );
     return changed;
   }
 
@@ -834,7 +848,10 @@ class PairingRepository {
               receiptPending: true,
             );
           }
-          await _write(updated.withMessages(messages));
+          await _write(
+            updated.withMessages(messages),
+            wakeSync: original.incoming && original.text == payload.text,
+          );
           return false;
         }
         messages.add(
@@ -846,7 +863,7 @@ class PairingRepository {
             receiptPending: true,
           ),
         );
-        await _write(updated.withMessages(messages));
+        await _write(updated.withMessages(messages), wakeSync: true);
         return true;
       });
 
@@ -1090,12 +1107,18 @@ class PairingRepository {
     return state;
   }
 
-  final _changes = StreamController<bool>.broadcast();
-  Stream<bool> get changes => _changes.stream;
+  final _changes = StreamController<RelationshipChange>.broadcast();
+  Stream<RelationshipChange> get changes => _changes.stream;
 
-  Future<void> _write(_Lifecycle state, {bool notify = true}) async {
+  Future<void> _write(
+    _Lifecycle state, {
+    bool notify = true,
+    bool wakeSync = false,
+  }) async {
     await _storage.write(key: _storageKey, value: state.encode());
-    if (notify) _changes.add(state.session?.active == true);
+    if (notify) {
+      _changes.add((active: state.session?.active == true, wakeSync: wakeSync));
+    }
   }
 
   Future<PairingView> _save(_Lifecycle state) async {
