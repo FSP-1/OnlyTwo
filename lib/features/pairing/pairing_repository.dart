@@ -963,6 +963,12 @@ class PairingRepository {
       relationshipId: current.invite.sessionId,
       peerId: current.peer!.installationId,
       messages: state.messages,
+      reactions: Map.unmodifiable({
+        for (final message in state.messages)
+          if (state.activity.reactionFor(message.id, incoming: message.incoming)
+              case final reaction when reaction != CoupleReaction.none)
+            message.id: reaction,
+      }),
       photos: state.activity.albumPhotos(),
       journal: state.activity.journalEntries(),
       goals: state.activity.goals(
@@ -1276,6 +1282,7 @@ class ArchivedRelationship {
     required this._endedAt,
     required this._noticeContext,
     required this.messages,
+    required this.reactions,
     required this.photos,
     required this.journal,
     required this.goals,
@@ -1297,6 +1304,16 @@ class ArchivedRelationship {
         messages: data.containsKey('chat')
             ? ChatMessage.decodeHistory(data['chat'])
             : const [],
+        reactions: switch (data['reactions']) {
+          null => const {},
+          Map<String, Object?> entries => Map.unmodifiable({
+            for (final entry in entries.entries)
+              if (entry.value case final int index
+                  when index > 0 && index < CoupleReaction.values.length)
+                entry.key: CoupleReaction.values[index],
+          }),
+          _ => throw const FormatException('Invalid archived reactions'),
+        },
         relationshipDates: switch (data['relationshipDates']) {
           null => const [],
           List<Object?> items => List.unmodifiable(
@@ -1337,6 +1354,7 @@ class ArchivedRelationship {
   final int _endedAt;
   final String? _noticeContext;
   final List<ChatMessage> messages;
+  final Map<String, CoupleReaction> reactions;
   final List<AlbumPhoto> photos;
   final List<JournalEntry> journal;
   final List<SharedGoal> goals;
@@ -1368,6 +1386,10 @@ class ArchivedRelationship {
       'journal': journal.map((entry) => entry.encode()).toList(),
     if (photos.isNotEmpty)
       'photos': photos.map((photo) => photo.stored()).toList(),
+    if (reactions.isNotEmpty)
+      'reactions': reactions.map(
+        (id, reaction) => MapEntry(id, reaction.index),
+      ),
     if (messages.isNotEmpty)
       'chat': messages.map((message) => message.encode()).toList(),
   };

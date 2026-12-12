@@ -157,6 +157,10 @@ void main() {
 
       expect(find.text('Crear invitación'), findsOneWidget);
       expect(find.text('Relaciones archivadas'), findsOneWidget);
+      final history = find.text('Relaciones archivadas');
+      await tester.ensureVisible(history);
+      await tester.tap(history);
+      await tester.pumpAndSettle();
       final archive = find.text('Desvinculada en este móvil');
       await tester.ensureVisible(archive);
       await tester.tap(archive);

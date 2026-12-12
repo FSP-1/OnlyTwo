@@ -10,6 +10,8 @@ class ChatHistory extends StatelessWidget {
     required this.messages,
     this.activity = const CoupleActivity(),
     this.onReaction,
+    this.archivedReactions = const {},
+    this.height = 264,
   });
 
   static Widget live(PrivateChatController controller) => ListenableBuilder(
@@ -22,6 +24,8 @@ class ChatHistory extends StatelessWidget {
   );
 
   final List<ChatMessage> messages;
+  final Map<String, CoupleReaction> archivedReactions;
+  final double? height;
   final CoupleActivity activity;
   final Future<void> Function(String, CoupleReaction)? onReaction;
 
@@ -29,7 +33,7 @@ class ChatHistory extends StatelessWidget {
   Widget build(BuildContext context) {
     if (messages.isEmpty) return const Text('Aún no hay mensajes.');
     return SizedBox(
-      height: 264,
+      height: height,
       child: ListView.separated(
         primary: false,
         reverse: true,
@@ -40,10 +44,9 @@ class ChatHistory extends StatelessWidget {
           final react = onReaction;
           return _Bubble(
             message: message,
-            reaction: activity.reactionFor(
-              message.id,
-              incoming: message.incoming,
-            ),
+            reaction:
+                archivedReactions[message.id] ??
+                activity.reactionFor(message.id, incoming: message.incoming),
             onReaction: react != null && message.incoming
                 ? (reaction) => react(message.id, reaction)
                 : null,

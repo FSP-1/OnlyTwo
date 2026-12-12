@@ -1,11 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
-import '../album/shared_album_screen.dart';
-import '../chat/chat_history.dart';
-import '../goals/shared_goals_screen.dart';
-import '../journal/couple_journal_screen.dart';
-import '../timeline/relationship_timeline_screen.dart';
+import '../archive/archived_relationships_screen.dart';
 import 'pairing_repository.dart';
 
 class PairingScreen extends StatefulWidget {
@@ -62,22 +58,6 @@ class _PairingScreenState extends State<PairingScreen> {
     if (confirmed == true && mounted && await _model.unlink() && mounted) {
       _incoming.clear();
     }
-  }
-
-  Future<void> _copyNotice(ArchivedRelationship archive) async {
-    final String notice;
-    try {
-      notice = await _model.revocationNotice(archive.relationshipId);
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('No se pudo preparar el aviso de desvinculación.'),
-        ),
-      );
-      return;
-    }
-    if (mounted) await _copy(notice);
   }
 
   Future<void> _copy(String code) async {
@@ -216,13 +196,26 @@ class _PairingScreenState extends State<PairingScreen> {
                   child: const Text('Desvincular'),
                 ),
               ],
-              if (view != null && view.archives.isNotEmpty) ...[
+              if (view != null) ...[
                 const SizedBox(height: 16),
-                Text(
-                  'Relaciones archivadas',
-                  style: Theme.of(context).textTheme.titleMedium,
+                ListTile(
+                  leading: const Icon(Icons.archive_outlined),
+                  title: const Text('Relaciones archivadas'),
+                  subtitle: Text(
+                    view.archives.length == 1
+                        ? '1 relación'
+                        : '${view.archives.length} relaciones',
+                  ),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => ArchivedRelationshipsScreen(
+                        archives: view.archives,
+                        revocationNotice: widget.repository.revocationNotice,
+                      ),
+                    ),
+                  ),
                 ),
-                for (final archive in view.archives) _archiveTile(archive),
               ],
             ],
           );
@@ -230,83 +223,6 @@ class _PairingScreenState extends State<PairingScreen> {
       ),
     ),
   );
-
-  Widget _archiveTile(ArchivedRelationship archive) {
-    final endedAt = archive.endedAt;
-    final date = MaterialLocalizations.of(context).formatCompactDate(endedAt);
-    final time = MaterialLocalizations.of(context).formatTimeOfDay(
-      TimeOfDay.fromDateTime(endedAt),
-      alwaysUse24HourFormat: true,
-    );
-    return ExpansionTile(
-      key: ValueKey(archive.relationshipId),
-      tilePadding: EdgeInsets.zero,
-      childrenPadding: const EdgeInsets.only(bottom: 8),
-      expandedCrossAxisAlignment: CrossAxisAlignment.start,
-      title: Text('Archivada · $date $time'),
-      subtitle: Text(
-        archive.endedLocally
-            ? 'Desvinculada en este móvil'
-            : 'Desvinculada por la otra persona',
-      ),
-      children: [
-        const Text('Identificador de relación'),
-        SelectableText(archive.relationshipId),
-        const SizedBox(height: 8),
-        const Text('Instalación anterior'),
-        SelectableText(archive.peerId),
-        TextButton(
-          onPressed: () => Navigator.of(context).push(
-            MaterialPageRoute<void>(
-              builder: (_) => RelationshipTimelineScreen.archived(
-                milestones: archive.timeline,
-              ),
-            ),
-          ),
-          child: const Text('Ver línea del tiempo'),
-        ),
-        if (archive.goals.isNotEmpty)
-          TextButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    SharedGoalsScreen.archived(goals: archive.goals),
-              ),
-            ),
-            child: const Text('Ver metas archivadas'),
-          ),
-        if (archive.journal.isNotEmpty)
-          TextButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) =>
-                    CoupleJournalScreen.archived(entries: archive.journal),
-              ),
-            ),
-            child: const Text('Ver diario archivado'),
-          ),
-        if (archive.photos.isNotEmpty)
-          TextButton(
-            onPressed: () => Navigator.of(context).push(
-              MaterialPageRoute<void>(
-                builder: (_) => ArchivedAlbumScreen(photos: archive.photos),
-              ),
-            ),
-            child: const Text('Ver álbum archivado'),
-          ),
-        if (archive.messages.isNotEmpty) ...[
-          const SizedBox(height: 8),
-          ChatHistory(messages: archive.messages),
-        ],
-        if (archive.endedLocally)
-          OutlinedButton.icon(
-            onPressed: _model.busy ? null : () => _copyNotice(archive),
-            icon: const Icon(Icons.copy),
-            label: const Text('Copiar aviso de desvinculación'),
-          ),
-      ],
-    );
-  }
 
   String _instructions(PairingStage stage) => switch (stage) {
     PairingStage.idle => 'Una persona crea la invitación y la otra la pega aquí. Tienen 15 minutos para completar el intercambio.',
@@ -333,9 +249,6 @@ class _PairingViewModel extends ChangeNotifier {
   Future<bool> receive(String input) => _run(() => _repository.receive(input));
   Future<bool> approve() => _run(_repository.approve);
   Future<bool> unlink() => _run(_repository.unlink);
-
-  Future<String> revocationNotice(String relationshipId) =>
-      _repository.revocationNotice(relationshipId);
 
   Future<bool> _run(Future<PairingView> Function() action) async {
     if (busy) return false;
