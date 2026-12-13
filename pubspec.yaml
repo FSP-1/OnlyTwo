@@ -68,6 +68,7 @@ flutter:
   # the material Icons class.
   uses-material-design: true
   assets:
+    - assets/i18n/onlytwo_en.json
     - assets/fonts/PressStart2P-OFL.txt
   fonts:
     - family: Press Start 2P

@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
@@ -71,7 +73,7 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
   void _error(String message) {
     if (mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+          .showSnackBar(SnackBar(content: CopyText(message)));
     }
   }
 
@@ -90,18 +92,18 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('¿Borrar la entrada?'),
+        title: const CopyText('¿Borrar la entrada?'),
         content: const Text(
           'Se borrará del diario de tu pareja al sincronizar.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
+            child: const CopyText('Cancelar'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Borrar'),
+            child: const CopyText('Borrar'),
           ),
         ],
       ),
@@ -117,7 +119,7 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
       itemCount: entries.isEmpty ? 1 : entries.length,
       itemBuilder: (context, index) {
         if (entries.isEmpty) {
-          return const Center(child: Text('Todavía no hay entradas.'));
+          return const Center(child: CopyText('Todavía no hay entradas.'));
         }
         final entry = entries[index];
         final date = MaterialLocalizations.of(context)
@@ -137,7 +139,7 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
                     ),
                     if (editable && !entry.incoming)
                       PopupMenuButton<bool>(
-                        tooltip: 'Opciones de la entrada',
+                        tooltip: tr(context, 'Opciones de la entrada'),
                         onSelected: (remove) async {
                           if (remove) {
                             await _remove(entry);
@@ -146,8 +148,11 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
                           }
                         },
                         itemBuilder: (_) => const [
-                          PopupMenuItem(value: false, child: Text('Editar')),
-                          PopupMenuItem(value: true, child: Text('Borrar')),
+                          PopupMenuItem(
+                            value: false,
+                            child: CopyText('Editar'),
+                          ),
+                          PopupMenuItem(value: true, child: CopyText('Borrar')),
                         ],
                       ),
                   ],
@@ -168,7 +173,7 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
       actions: [
         HelpButton(HelpTopic.journal, readOnly: widget.repository == null),
       ],
-      title: Text(
+      title: CopyText(
         widget.repository == null ? 'Diario archivado' : 'Diario de pareja',
       ),
     ),
@@ -181,7 +186,7 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
                 return Center(
                   child: TextButton(
                     onPressed: _refresh,
-                    child: const Text('Volver a cargar el diario'),
+                    child: const CopyText('Volver a cargar el diario'),
                   ),
                 );
               }
@@ -191,7 +196,7 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
               }
               if (!journal.active) {
                 return const Center(
-                  child: Text('Vincula los móviles para usar el diario.'),
+                  child: CopyText('Vincula los móviles para usar el diario.'),
                 );
               }
               return Column(
@@ -207,20 +212,26 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
                         FilledButton.icon(
                           onPressed: _busy ? null : () => _edit(),
                           icon: const Icon(Icons.edit_note),
-                          label: const Text('Nueva entrada'),
+                          label: const CopyText('Nueva entrada'),
                         ),
                         if (journal.pending > 0) ...[
                           Text(
-                            journal.pending == 1
-                                ? '1 cambio pendiente'
-                                : '${journal.pending} cambios pendientes',
+                            tr(
+                              context,
+                              journal.pending == 1
+                                  ? '1 cambio pendiente'
+                                  : '{n} cambios pendientes',
+                              {'n': journal.pending},
+                            ),
                           ),
                           if (!widget.automaticSync)
                             TextButton(
                               onPressed: _busy
                                   ? null
                                   : () => Navigator.pop(context, true),
-                              child: const Text('Ir al chat para sincronizar'),
+                              child: const CopyText(
+                                'Ir al chat para sincronizar',
+                              ),
                             ),
                         ],
                       ],
@@ -262,7 +273,7 @@ class _JournalEditorState extends State<_JournalEditor> {
         minLines: 3,
         maxLines: 6,
         decoration: InputDecoration(
-          labelText: 'Entrada',
+          labelText: tr(context, 'Entrada'),
           counterText: '$bytes / $maxJournalTextBytes bytes',
           errorText: bytes > maxJournalTextBytes
               ? 'La entrada es demasiado larga.'
@@ -273,13 +284,13 @@ class _JournalEditorState extends State<_JournalEditor> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
+          child: const CopyText('Cancelar'),
         ),
         FilledButton(
           onPressed: bytes == 0 || bytes > maxJournalTextBytes
               ? null
               : () => Navigator.pop(context, _text),
-          child: const Text('Guardar'),
+          child: const CopyText('Guardar'),
         ),
       ],
     );

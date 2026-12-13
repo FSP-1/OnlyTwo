@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+
+import '../../core/l10n/onlytwo_localization.dart';
+
 import 'package:flutter/services.dart';
 
 class SmsProbeScreen extends StatefulWidget {
@@ -41,15 +44,15 @@ class _SmsProbeScreenState extends State<SmsProbeScreen> {
                 const SizedBox(height: 8),
                 OutlinedButton(
                   onPressed: _model.busy ? null : _model.enableSms,
-                  child: const Text('Habilitar permisos SMS'),
+                  child: const CopyText('Habilitar permisos SMS'),
                 ),
                 const SizedBox(height: 16),
                 TextFormField(
                   controller: _destination,
                   keyboardType: TextInputType.phone,
                   autocorrect: false,
-                  decoration: const InputDecoration(
-                    labelText: 'Número del otro móvil',
+                  decoration: InputDecoration(
+                    labelText: tr(context, 'Número del otro móvil'),
                     hintText: '+34600123456',
                   ),
                   validator: (value) =>
@@ -69,7 +72,7 @@ class _SmsProbeScreenState extends State<SmsProbeScreen> {
                   child: const Text('Enviar SMS de prueba'),
                 ),
                 const SizedBox(height: 8),
-                const Text('Cada envío usa un SMS y puede tener coste.'),
+                const CopyText('Cada envío usa un SMS y puede tener coste.'),
                 const SizedBox(height: 16),
                 Text(_model.status),
                 const SizedBox(height: 8),

@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 enum HelpTopic {
   home(
     'Inicio',
@@ -75,7 +77,7 @@ class HelpButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => IconButton(
-    tooltip: 'Ayuda',
+    tooltip: tr(context, 'Ayuda'),
     icon: const Icon(Icons.info_outline),
     onPressed: () => Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -96,21 +98,25 @@ class AppHelpScreen extends StatelessWidget {
     return Scaffold(
       appBar: AppBar(
         title: Text(
-          current == null ? 'Ayuda de OnlyTwo' : 'Ayuda · ${current.title}',
+          current == null
+              ? tr(context, 'Ayuda de OnlyTwo')
+              : tr(context, 'Ayuda · {tema}', {
+                  'tema': tr(context, current.title),
+                }),
         ),
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
           if (current == null) ...[
-            const Text(
+            const CopyText(
               'OnlyTwo es un espacio privado para dos personas. El vínculo y los datos se guardan en el móvil.',
             ),
             const SizedBox(height: 12),
             for (final section in HelpTopic.values)
               ListTile(
                 leading: Icon(section.icon),
-                title: Text(section.title),
+                title: CopyText(section.title),
                 trailing: const Icon(Icons.chevron_right),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -123,20 +129,23 @@ class AppHelpScreen extends StatelessWidget {
             const SizedBox(height: 12),
             Text(
               readOnly
-                  ? 'Consulta el contenido de esta relación en modo de solo lectura.'
-                  : current.description,
+                  ? tr(
+                      context,
+                      'Consulta el contenido de esta relación en modo de solo lectura.',
+                    )
+                  : tr(context, current.description),
             ),
             const SizedBox(height: 16),
             OutlinedButton(
               onPressed: () => Navigator.of(context).push(
                 MaterialPageRoute<void>(builder: (_) => const AppHelpScreen()),
               ),
-              child: const Text('Ver todas las guías'),
+              child: const CopyText('Ver todas las guías'),
             ),
             if (current == HelpTopic.pairing) const PairingGuide(),
             if (current == HelpTopic.chat && !readOnly) ...[
               const SizedBox(height: 12),
-              const Text(
+              const CopyText(
                 'El icono de reacción abre las respuestas rápidas. La hora y el estado de entrega aparecen al pie de cada mensaje.',
               ),
             ],
@@ -176,8 +185,8 @@ class PairingGuide extends StatelessWidget {
         ListTile(
           contentPadding: EdgeInsets.zero,
           leading: CircleAvatar(child: Text('${index + 1}')),
-          title: Text(title),
-          subtitle: Text(description),
+          title: CopyText(title),
+          subtitle: CopyText(description),
         ),
     ],
   );

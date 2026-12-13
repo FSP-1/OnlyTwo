@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../help/app_help.dart';
 import 'appearance_settings.dart';
 import 'onlytwo_theme.dart';
@@ -31,7 +33,9 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No se pudo guardar la apariencia.')),
+          const SnackBar(
+            content: CopyText('No se pudo guardar la apariencia.'),
+          ),
         );
       }
     } finally {
@@ -58,7 +62,7 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
       final typography = Theme.of(context).textTheme;
       return Scaffold(
         appBar: AppBar(
-          title: const Text('Apariencia'),
+          title: const CopyText('Apariencia'),
           actions: const [HelpButton(HelpTopic.appearance)],
         ),
         body: ListView(
@@ -72,12 +76,12 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                 children: [
                   Text('OnlyTwo', style: typography.headlineSmall),
                   const SizedBox(height: 4),
-                  Text(current.style.label, style: typography.bodyMedium),
+                  CopyText(current.style.label, style: typography.bodyMedium),
                 ],
               ),
             ),
             const SizedBox(height: 24),
-            Text('Estilo', style: typography.titleMedium),
+            CopyText('Estilo', style: typography.titleMedium),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -86,7 +90,7 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                 for (final style in AppearanceStyle.values)
                   ChoiceChip(
                     key: ValueKey(style),
-                    label: Text(style.label),
+                    label: CopyText(style.label),
                     selected: current.style == style,
                     onSelected: _saving
                         ? null
@@ -95,7 +99,7 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
               ],
             ),
             const SizedBox(height: 24),
-            Text('Paleta', style: typography.titleMedium),
+            CopyText('Paleta', style: typography.titleMedium),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -103,7 +107,7 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
               children: [
                 for (final palette in _palettes.entries)
                   ChoiceChip(
-                    label: Text(palette.key),
+                    label: CopyText(palette.key),
                     avatar: CircleAvatar(backgroundColor: palette.value),
                     selected:
                         palette.value.toARGB32() == current.seed.toARGB32(),
@@ -119,14 +123,14 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                           (color) =>
                               color.toARGB32() == current.seed.toARGB32(),
                         )
-                        ? 'Color personalizado'
+                        ? tr(context, 'Color personalizado')
                         : '#${_hex(current.seed)}',
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 24),
-            Text('Modo', style: typography.titleMedium),
+            CopyText('Modo', style: typography.titleMedium),
             const SizedBox(height: 10),
             Wrap(
               spacing: 8,
@@ -138,7 +142,7 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
                   (ThemeMode.dark, 'Oscuro'),
                 ])
                   ChoiceChip(
-                    label: Text(label),
+                    label: CopyText(label),
                     selected: current.mode == mode,
                     onSelected: _saving
                         ? null
@@ -185,14 +189,14 @@ class _CustomColorDialogState extends State<_CustomColorDialog> {
         : null;
     return AlertDialog(
       scrollable: true,
-      title: const Text('Color personalizado'),
+      title: const CopyText('Color personalizado'),
       content: TextField(
         controller: _controller,
         autocorrect: false,
         textCapitalization: TextCapitalization.characters,
         decoration: InputDecoration(
           prefixText: '#',
-          labelText: 'Color hexadecimal',
+          labelText: tr(context, 'Color hexadecimal'),
           errorText: color == null
               ? 'Introduce seis dígitos hexadecimales.'
               : null,
@@ -203,11 +207,11 @@ class _CustomColorDialogState extends State<_CustomColorDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
+          child: const CopyText('Cancelar'),
         ),
         FilledButton(
           onPressed: color == null ? null : () => Navigator.pop(context, color),
-          child: const Text('Aplicar color'),
+          child: const CopyText('Aplicar color'),
         ),
       ],
     );

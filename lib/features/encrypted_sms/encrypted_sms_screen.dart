@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../chat/chat_history.dart';
 import '../chat/chat_message.dart';
 import '../chat/private_chat_controller.dart';
@@ -84,7 +86,9 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       actions: const [HelpButton(HelpTopic.chat)],
-      title: Text(widget.privateChat ? 'Chat · SMS cifrado' : 'SMS cifrado'),
+      title: CopyText(
+        widget.privateChat ? 'Chat · SMS cifrado' : 'SMS cifrado',
+      ),
     ),
     body: SafeArea(
       child: ListenableBuilder(
@@ -103,7 +107,7 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
               const SizedBox(height: 8),
               OutlinedButton(
                 onPressed: _model.ready && !_model.busy ? _model.enable : null,
-                child: const Text('Habilitar permisos SMS'),
+                child: const CopyText('Habilitar permisos SMS'),
               ),
               const SizedBox(height: 16),
               TextFormField(
@@ -111,8 +115,8 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
                 enabled: _model.ready && !_model.busy,
                 keyboardType: TextInputType.phone,
                 autocorrect: false,
-                decoration: const InputDecoration(
-                  labelText: 'Número del otro móvil',
+                decoration: InputDecoration(
+                  labelText: tr(context, 'Número del otro móvil'),
                 ),
                 validator: (value) =>
                     _EncryptedSmsViewModel.destinationPattern.hasMatch(
@@ -138,11 +142,14 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
                     LengthLimitingTextInputFormatter(_maxBytes),
                   ],
                   decoration: InputDecoration(
-                    labelText: widget.privateChat
-                        ? 'Mensaje'
-                        : 'Texto de prueba',
-                    helperText:
-                        '${value.text.characters.length}/$_maxBytes caracteres',
+                    labelText: tr(
+                      context,
+                      widget.privateChat ? 'Mensaje' : 'Texto de prueba',
+                    ),
+                    helperText: tr(context, '{n}/{max} caracteres', {
+                      'n': value.text.characters.length,
+                      'max': _maxBytes,
+                    }),
                   ),
                   validator: (value) {
                     return chatTextError(value ?? '', _maxBytes);
@@ -152,7 +159,7 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
               const SizedBox(height: 8),
               FilledButton(
                 onPressed: _model.ready && !_model.busy ? _send : null,
-                child: const Text('Enviar SMS cifrado'),
+                child: const CopyText('Enviar SMS cifrado'),
               ),
               const SizedBox(height: 16),
               if (widget.privateChat)
@@ -160,12 +167,15 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
                   onPressed: _model.ready && !_model.busy
                       ? () => _model.synchronize(_destination.text.trim())
                       : null,
-                  child: const Text('Sincronizar por SMS'),
+                  child: const CopyText('Sincronizar por SMS'),
                 ),
-              Semantics(liveRegion: true, child: Text(_model.status)),
+              Semantics(
+                liveRegion: true,
+                child: Text(localizedTransportStatus(context, _model.status)),
+              ),
               const SizedBox(height: 8),
               if (!widget.privateChat) ...[
-                const Text('Último texto autenticado'),
+                const CopyText('Último texto autenticado'),
                 SelectableText(_model.received ?? '—'),
               ],
             ],

@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../chat/chat_history.dart';
 import '../chat/chat_message.dart';
 import '../chat/private_chat_controller.dart';
@@ -69,7 +71,7 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
     final error = chatTextError(_message.text, _maxBytes);
     if (error != null) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error)));
+          .showSnackBar(SnackBar(content: CopyText(error)));
       return;
     }
     if (await _model.send(_message.text) && mounted) _message.clear();
@@ -79,7 +81,9 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       actions: const [HelpButton(HelpTopic.chat)],
-      title: Text(widget.privateChat ? 'Chat · Wi-Fi Direct' : 'Wi-Fi Direct'),
+      title: CopyText(
+        widget.privateChat ? 'Chat · Wi-Fi Direct' : 'Wi-Fi Direct',
+      ),
     ),
     body: SafeArea(
       child: ListenableBuilder(
@@ -104,25 +108,25 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
                 children: [
                   OutlinedButton(
                     onPressed: _model.busy ? null : _model.settings,
-                    child: const Text('Ajustes Wi-Fi'),
+                    child: const CopyText('Ajustes Wi-Fi'),
                   ),
                   OutlinedButton(
                     onPressed: canSetUp ? _model.host : null,
-                    child: const Text('Crear grupo'),
+                    child: const CopyText('Crear grupo'),
                   ),
                   OutlinedButton(
                     onPressed: canSetUp ? _model.discover : null,
-                    child: const Text('Buscar móviles'),
+                    child: const CopyText('Buscar móviles'),
                   ),
                   if (widget.session == null && _model.phase != _Phase.idle)
                     OutlinedButton(
                       onPressed: _model.busy ? null : _model.disconnect,
-                      child: const Text('Desconectar'),
+                      child: const CopyText('Desconectar'),
                     ),
                   if (widget.privateChat && _model.phase == _Phase.ready)
                     OutlinedButton(
                       onPressed: _model.busy ? null : _model.synchronize,
-                      child: const Text('Sincronizar'),
+                      child: const CopyText('Sincronizar'),
                     ),
                 ],
               ),
@@ -130,7 +134,7 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
                 const SizedBox(height: 16),
                 DropdownButton<String>(
                   isExpanded: true,
-                  hint: const Text('Móvil cercano'),
+                  hint: const CopyText('Móvil cercano'),
                   value: _model.selected,
                   items: [
                     for (final peer in _model.peers)
@@ -148,7 +152,7 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
                   onPressed: !_model.busy && _model.selected != null
                       ? _model.connect
                       : null,
-                  child: const Text('Conectar al grupo'),
+                  child: const CopyText('Conectar al grupo'),
                 ),
               ],
               if (_chat != null) ...[
@@ -169,25 +173,31 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
                       LengthLimitingTextInputFormatter(_maxBytes),
                     ],
                     decoration: InputDecoration(
-                      labelText: widget.privateChat
-                          ? 'Mensaje'
-                          : 'Texto de prueba',
-                      helperText:
-                          '${value.text.characters.length}/$_maxBytes caracteres',
+                      labelText: tr(
+                        context,
+                        widget.privateChat ? 'Mensaje' : 'Texto de prueba',
+                      ),
+                      helperText: tr(context, '{n}/{max} caracteres', {
+                        'n': value.text.characters.length,
+                        'max': _maxBytes,
+                      }),
                     ),
                   ),
                 ),
                 const SizedBox(height: 8),
                 FilledButton(
                   onPressed: _model.busy ? null : _send,
-                  child: const Text('Enviar por Wi-Fi Direct'),
+                  child: const CopyText('Enviar por Wi-Fi Direct'),
                 ),
               ],
               const SizedBox(height: 16),
-              Semantics(liveRegion: true, child: Text(_model.status)),
+              Semantics(
+                liveRegion: true,
+                child: Text(localizedTransportStatus(context, _model.status)),
+              ),
               const SizedBox(height: 8),
               if (!widget.privateChat) ...[
-                const Text('Último texto autenticado'),
+                const CopyText('Último texto autenticado'),
                 SelectableText(_model.received ?? '—'),
               ],
             ],

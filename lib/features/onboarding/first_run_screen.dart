@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../help/app_help.dart';
 import '../identity/local_identity_repository.dart';
 import '../identity/profile_editor.dart';
@@ -47,7 +49,9 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
     final creating = widget.profile.setup == ProfileSetup.profile;
     return Scaffold(
       appBar: AppBar(
-        title: Text(creating ? 'Crea tu perfil' : 'Cómo vincular los móviles'),
+        title: CopyText(
+          creating ? 'Crea tu perfil' : 'Cómo vincular los móviles',
+        ),
         actions: [
           HelpButton(creating ? HelpTopic.settings : HelpTopic.pairing),
         ],
@@ -57,7 +61,7 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
           padding: const EdgeInsets.all(20),
           children: creating
               ? [
-                  const Text(
+                  const CopyText(
                     'Añade tu nombre, tu fecha de nacimiento y, si quieres, una foto.',
                   ),
                   const SizedBox(height: 16),
@@ -73,13 +77,13 @@ class _FirstRunScreenState extends State<FirstRunScreen> {
                   const SizedBox(height: 16),
                   FilledButton(
                     onPressed: _busy ? null : () => _finish(true),
-                    child: const Text('Ir a vincular'),
+                    child: const CopyText('Ir a vincular'),
                   ),
                   TextButton(
                     onPressed: _busy ? null : () => _finish(false),
-                    child: const Text('Empezar desde Inicio'),
+                    child: const CopyText('Empezar desde Inicio'),
                   ),
-                  if (_error case final error?) Text(error),
+                  if (_error case final error?) CopyText(error),
                 ],
         ),
       ),

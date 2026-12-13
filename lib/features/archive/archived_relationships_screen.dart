@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../../core/security/sensitive_clipboard.dart';
 
 import '../album/shared_album_screen.dart';
@@ -15,7 +17,7 @@ String _closedAt(BuildContext context, ArchivedRelationship archive) {
   final date = localizations.formatCompactDate(archive.endedAt);
   final time = localizations.formatTimeOfDay(
     TimeOfDay.fromDateTime(archive.endedAt),
-    alwaysUse24HourFormat: true,
+    alwaysUse24HourFormat: Localizations.localeOf(context).languageCode == 'es',
   );
   return '$date · $time';
 }
@@ -41,11 +43,11 @@ class ArchivedRelationshipsScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Relaciones archivadas'),
+      title: const CopyText('Relaciones archivadas'),
       actions: const [HelpButton(HelpTopic.archives)],
     ),
     body: archives.isEmpty
-        ? const Center(child: Text('Todavía no hay relaciones archivadas.'))
+        ? const Center(child: CopyText('Todavía no hay relaciones archivadas.'))
         : ListView.builder(
             padding: const EdgeInsets.all(16),
             itemCount: archives.length,
@@ -56,7 +58,7 @@ class ArchivedRelationshipsScreen extends StatelessWidget {
                   key: ValueKey(archive.relationshipId),
                   leading: const Icon(Icons.archive_outlined),
                   title: Text(_closedAt(context, archive)),
-                  subtitle: Text(_closureSource(archive)),
+                  subtitle: CopyText(_closureSource(archive)),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -94,7 +96,7 @@ class _ArchivedRelationshipScreen extends StatelessWidget {
     }
     if (context.mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+          .showSnackBar(SnackBar(content: CopyText(message)));
     }
   }
 
@@ -114,7 +116,7 @@ class _ArchivedRelationshipScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Relación archivada'),
+      title: const CopyText('Relación archivada'),
       actions: const [HelpButton(HelpTopic.archives)],
     ),
     body: ListView(
@@ -123,7 +125,9 @@ class _ArchivedRelationshipScreen extends StatelessWidget {
         ListTile(
           leading: const Icon(Icons.lock_outline),
           title: Text(_closedAt(context, archive)),
-          subtitle: Text('${_closureSource(archive)} · Solo lectura'),
+          subtitle: Text(
+            '${tr(context, _closureSource(archive))} · ${tr(context, 'Solo lectura')}',
+          ),
         ),
         const Divider(),
         if (archive.messages.isNotEmpty)
@@ -133,7 +137,7 @@ class _ArchivedRelationshipScreen extends StatelessWidget {
             Icons.chat_bubble_outline,
             (_) => Scaffold(
               appBar: AppBar(
-                title: const Text('Conversación archivada'),
+                title: const CopyText('Conversación archivada'),
                 actions: const [HelpButton(HelpTopic.archives)],
               ),
               body: SafeArea(
@@ -180,18 +184,18 @@ class _ArchivedRelationshipScreen extends StatelessWidget {
         if (archive.endedLocally)
           ListTile(
             leading: const Icon(Icons.copy_outlined),
-            title: const Text('Copiar aviso de desvinculación'),
+            title: const CopyText('Copiar aviso de desvinculación'),
             onTap: () => _copyNotice(context),
           ),
         ExpansionTile(
-          title: const Text('Identificadores del vínculo'),
+          title: const CopyText('Identificadores del vínculo'),
           expandedCrossAxisAlignment: CrossAxisAlignment.start,
           childrenPadding: const EdgeInsets.all(16),
           children: [
-            const Text('Identificador de relación'),
+            const CopyText('Identificador de relación'),
             SelectableText(archive.relationshipId),
             const SizedBox(height: 8),
-            const Text('Instalación anterior'),
+            const CopyText('Instalación anterior'),
             SelectableText(archive.peerId),
           ],
         ),

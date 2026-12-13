@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../../core/security/sensitive_clipboard.dart';
 
 import '../archive/archived_relationships_screen.dart';
@@ -41,7 +43,7 @@ class _PairingScreenState extends State<PairingScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('¿Desvincular este dispositivo?'),
+        title: const CopyText('¿Desvincular este dispositivo?'),
         content: const Text(
           'El vínculo terminará de inmediato en este móvil y quedará en el historial. '
           'Podrás copiar un aviso para que la otra persona cierre su vínculo.',
@@ -49,11 +51,11 @@ class _PairingScreenState extends State<PairingScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancelar'),
+            child: const CopyText('Cancelar'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Desvincular'),
+            child: const CopyText('Desvincular'),
           ),
         ],
       ),
@@ -71,19 +73,19 @@ class _PairingScreenState extends State<PairingScreen> {
     } on PlatformException {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No se pudo copiar el código.')),
+        const SnackBar(content: CopyText('No se pudo copiar el código.')),
       );
       return;
     }
     if (!mounted) return;
     ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(message)));
+        .showSnackBar(SnackBar(content: CopyText(message)));
   }
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Vincular dispositivos'),
+      title: const CopyText('Vincular dispositivos'),
       actions: const [HelpButton(HelpTopic.pairing)],
     ),
     body: SafeArea(
@@ -105,25 +107,25 @@ class _PairingScreenState extends State<PairingScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              if (stage != null) Text(_instructions(stage)),
+              if (stage != null) CopyText(_instructions(stage)),
               if (_model.busy) ...[
                 const SizedBox(height: 8),
                 const LinearProgressIndicator(),
               ],
               if (_model.error != null) ...[
                 const SizedBox(height: 8),
-                Semantics(liveRegion: true, child: Text(_model.error!)),
+                Semantics(liveRegion: true, child: CopyText(_model.error!)),
                 if (stage == null)
                   OutlinedButton(
                     onPressed: _model.busy ? null : _model.load,
-                    child: const Text('Reintentar'),
+                    child: const CopyText('Reintentar'),
                   ),
               ],
               if (stage == PairingStage.idle) ...[
                 const SizedBox(height: 16),
                 FilledButton(
                   onPressed: _model.busy ? null : _model.begin,
-                  child: const Text('Crear invitación'),
+                  child: const CopyText('Crear invitación'),
                 ),
               ],
               if (outgoing != null) ...[
@@ -131,7 +133,7 @@ class _PairingScreenState extends State<PairingScreen> {
                 OutlinedButton.icon(
                   onPressed: _model.busy ? null : () => _copy(outgoing),
                   icon: const Icon(Icons.copy),
-                  label: Text(switch (stage) {
+                  label: CopyText(switch (stage) {
                     PairingStage.waitingForResponse => 'Copiar invitación',
                     PairingStage.verify => 'Copiar respuesta',
                     _ => 'Copiar confirmación',
@@ -141,11 +143,11 @@ class _PairingScreenState extends State<PairingScreen> {
               if (response != null)
                 OutlinedButton(
                   onPressed: _model.busy ? null : () => _copy(response),
-                  child: const Text('Volver a copiar respuesta'),
+                  child: const CopyText('Volver a copiar respuesta'),
                 ),
               if (comparison != null) ...[
                 const SizedBox(height: 16),
-                const Text('Código de verificación'),
+                const CopyText('Código de verificación'),
                 const SizedBox(height: 8),
                 SelectableText(
                   comparison,
@@ -156,7 +158,7 @@ class _PairingScreenState extends State<PairingScreen> {
                 const SizedBox(height: 8),
                 FilledButton(
                   onPressed: _model.busy ? null : _model.approve,
-                  child: const Text('Los códigos coinciden y acepto'),
+                  child: const CopyText('Los códigos coinciden y acepto'),
                 ),
               ],
               if (canReceive) ...[
@@ -170,20 +172,20 @@ class _PairingScreenState extends State<PairingScreen> {
                   maxLines: 3,
                   maxLength: maxPairingCodeLength,
                   decoration: InputDecoration(
-                    labelText: switch (stage) {
+                    labelText: tr(context, switch (stage) {
                       PairingStage.idle => 'Invitación de la otra persona',
                       PairingStage.waitingForResponse =>
                         'Respuesta de la otra persona',
                       PairingStage.active => 'Aviso de desvinculación',
                       _ => 'Confirmación o aviso de la otra persona',
-                    },
+                    }),
                     counterText: '',
                   ),
                 ),
                 const SizedBox(height: 8),
                 FilledButton(
                   onPressed: _model.busy ? null : _receive,
-                  child: Text(switch (stage) {
+                  child: CopyText(switch (stage) {
                     PairingStage.idle => 'Abrir invitación',
                     PairingStage.waitingForResponse => 'Abrir respuesta',
                     PairingStage.active => 'Verificar aviso',
@@ -193,24 +195,28 @@ class _PairingScreenState extends State<PairingScreen> {
               ],
               if (stage == PairingStage.active && view?.peerId != null) ...[
                 const SizedBox(height: 16),
-                const Text('Instalación vinculada'),
+                const CopyText('Instalación vinculada'),
                 const SizedBox(height: 8),
                 SelectableText(view!.peerId!),
                 const SizedBox(height: 8),
                 OutlinedButton(
                   onPressed: _model.busy ? null : _confirmUnlink,
-                  child: const Text('Desvincular'),
+                  child: const CopyText('Desvincular'),
                 ),
               ],
               if (view != null) ...[
                 const SizedBox(height: 16),
                 ListTile(
                   leading: const Icon(Icons.archive_outlined),
-                  title: const Text('Relaciones archivadas'),
+                  title: const CopyText('Relaciones archivadas'),
                   subtitle: Text(
-                    view.archives.length == 1
-                        ? '1 relación'
-                        : '${view.archives.length} relaciones',
+                    tr(
+                      context,
+                      view.archives.length == 1
+                          ? '1 relación'
+                          : '{n} relaciones',
+                      {'n': view.archives.length},
+                    ),
                   ),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(

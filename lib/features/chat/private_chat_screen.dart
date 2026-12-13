@@ -1,6 +1,8 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../bluetooth/bluetooth_screen.dart';
 import '../couple/couple_activity.dart';
 import '../encrypted_sms/encrypted_sms_screen.dart';
@@ -112,7 +114,7 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Chat privado'),
+      title: const CopyText('Chat privado'),
       actions: const [HelpButton(HelpTopic.chat)],
     ),
     body: SafeArea(
@@ -126,10 +128,10 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
               if (snapshot.connectionState == ConnectionState.waiting)
                 const LinearProgressIndicator()
               else if (snapshot.hasError) ...[
-                const Text('No se pudo abrir la conversación.'),
+                const CopyText('No se pudo abrir la conversación.'),
                 OutlinedButton(
                   onPressed: _reload,
-                  child: const Text('Reintentar'),
+                  child: const CopyText('Reintentar'),
                 ),
               ] else if (chat?.active != true)
                 const Text(
@@ -152,18 +154,18 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
                   maxLength: ChatTransport.wifiDirect.maxTextBytes,
                   autocorrect: false,
                   enableSuggestions: false,
-                  decoration: const InputDecoration(
-                    labelText: 'Mensaje para enviar después',
+                  decoration: InputDecoration(
+                    labelText: tr(context, 'Mensaje para enviar después'),
                   ),
                 ),
                 OutlinedButton(
                   onPressed: _saving ? null : _queue,
-                  child: const Text('Guardar en cola'),
+                  child: const CopyText('Guardar en cola'),
                 ),
                 if (_queueStatus != null)
                   Semantics(liveRegion: true, child: Text(_queueStatus!)),
                 const SizedBox(height: 16),
-                Text(
+                CopyText(
                   'Elegir transporte',
                   style: Theme.of(context).textTheme.titleMedium,
                 ),

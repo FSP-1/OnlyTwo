@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../chat/chat_history.dart';
 import '../chat/chat_message.dart';
 import '../chat/private_chat_controller.dart';
@@ -70,7 +72,7 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
     final error = chatTextError(_message.text, _maxBytes);
     if (error != null) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(error)));
+          .showSnackBar(SnackBar(content: CopyText(error)));
       return;
     }
     if (await _model.send(_message.text) && mounted) _message.clear();
@@ -80,7 +82,7 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       actions: const [HelpButton(HelpTopic.chat)],
-      title: Text(widget.privateChat ? 'Chat · Bluetooth' : 'Bluetooth'),
+      title: CopyText(widget.privateChat ? 'Chat · Bluetooth' : 'Bluetooth'),
     ),
     body: SafeArea(
       child: ListenableBuilder(
@@ -99,13 +101,13 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
               children: [
                 OutlinedButton(
                   onPressed: _model.busy ? null : _model.settings,
-                  child: const Text('Ajustes Bluetooth'),
+                  child: const CopyText('Ajustes Bluetooth'),
                 ),
                 OutlinedButton(
                   onPressed: _model.ready && !_model.busy
                       ? _model.refreshDevices
                       : null,
-                  child: const Text('Cargar dispositivos'),
+                  child: const CopyText('Cargar dispositivos'),
                 ),
                 OutlinedButton(
                   onPressed: _model.ready && !_model.busy
@@ -122,7 +124,7 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
             const SizedBox(height: 16),
             DropdownButton<String>(
               isExpanded: true,
-              hint: const Text('Dispositivo emparejado'),
+              hint: const CopyText('Dispositivo emparejado'),
               value: _model.selected,
               items: [
                 for (final device in _model.devices)
@@ -148,16 +150,21 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
                 maxLines: 3,
                 inputFormatters: [LengthLimitingTextInputFormatter(_maxBytes)],
                 decoration: InputDecoration(
-                  labelText: widget.privateChat ? 'Mensaje' : 'Texto de prueba',
-                  helperText:
-                      '${value.text.characters.length}/$_maxBytes caracteres',
+                  labelText: tr(
+                    context,
+                    widget.privateChat ? 'Mensaje' : 'Texto de prueba',
+                  ),
+                  helperText: tr(context, '{n}/{max} caracteres', {
+                    'n': value.text.characters.length,
+                    'max': _maxBytes,
+                  }),
                 ),
               ),
             ),
             const SizedBox(height: 8),
             FilledButton(
               onPressed: _model.selected != null && !_model.busy ? _send : null,
-              child: const Text('Enviar por Bluetooth'),
+              child: const CopyText('Enviar por Bluetooth'),
             ),
             const SizedBox(height: 16),
             if (widget.privateChat)
@@ -165,12 +172,15 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
                 onPressed: _model.selected != null && !_model.busy
                     ? _model.synchronize
                     : null,
-                child: const Text('Sincronizar'),
+                child: const CopyText('Sincronizar'),
               ),
-            Semantics(liveRegion: true, child: Text(_model.status)),
+            Semantics(
+              liveRegion: true,
+              child: Text(localizedTransportStatus(context, _model.status)),
+            ),
             const SizedBox(height: 8),
             if (!widget.privateChat) ...[
-              const Text('Último texto autenticado'),
+              const CopyText('Último texto autenticado'),
               SelectableText(_model.received ?? '—'),
             ],
           ],

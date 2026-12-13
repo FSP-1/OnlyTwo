@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart'
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
+import 'core/l10n/onlytwo_localization.dart';
 import 'features/album/shared_album_screen.dart';
 import 'features/appearance/appearance_settings.dart';
 import 'features/appearance/onlytwo_theme.dart';
@@ -45,15 +46,18 @@ class OnlyTwoApp extends StatefulWidget {
 class _OnlyTwoAppState extends State<OnlyTwoApp> {
   final _activity = ValueNotifier<int>(0);
   final _appearance = AppearanceController();
+  final _language = LanguagePreference();
 
   @override
   void initState() {
     super.initState();
     unawaited(_appearance.ready);
+    unawaited(_language.load());
   }
 
   @override
   void dispose() {
+    _language.dispose();
     _appearance.dispose();
     _activity.dispose();
     super.dispose();
@@ -61,9 +65,15 @@ class _OnlyTwoAppState extends State<OnlyTwoApp> {
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
-    listenable: _appearance,
+    listenable: Listenable.merge([_appearance, _language]),
     builder: (context, _) => MaterialApp(
       title: 'OnlyTwo',
+      locale: _language.value,
+      supportedLocales: const [Locale('es', 'ES'), Locale('en', 'US')],
+      localizationsDelegates: const [
+        OnlyTwoLocalization.delegate,
+        ...GlobalMaterialLocalizations.delegates,
+      ],
       theme: buildOnlyTwoTheme(_appearance.settings, Brightness.light),
       darkTheme: buildOnlyTwoTheme(_appearance.settings, Brightness.dark),
       themeMode: _appearance.settings.mode,
@@ -72,7 +82,11 @@ class _OnlyTwoAppState extends State<OnlyTwoApp> {
         onPointerSignal: (_) => _activity.value++,
         child: child,
       ),
-      home: _OnlyTwoShell(activity: _activity, appearance: _appearance),
+      home: _OnlyTwoShell(
+        activity: _activity,
+        appearance: _appearance,
+        language: _language,
+      ),
     ),
   );
 }
@@ -80,7 +94,13 @@ class _OnlyTwoAppState extends State<OnlyTwoApp> {
 enum _Section { home, chat, couple, settings }
 
 class _OnlyTwoShell extends StatefulWidget {
-  const _OnlyTwoShell({required this.activity, required this.appearance});
+  const _OnlyTwoShell({
+    required this.activity,
+    required this.appearance,
+    required this.language,
+  });
+
+  final LanguagePreference language;
 
   final Listenable activity;
   final AppearanceController appearance;
@@ -229,6 +249,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
       identity: _identity,
       pairing: _pairing,
       appearance: widget.appearance,
+      language: widget.language,
     ),
   };
 
@@ -245,7 +266,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
                   _startup = _identity.loadForStartup();
                 });
               },
-              child: const Text('Volver a cargar el perfil'),
+              child: const CopyText('Volver a cargar el perfil'),
             ),
           ),
         );
@@ -309,26 +330,26 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: _section.index,
         onDestinationSelected: (index) => _select(_Section.values[index]),
-        destinations: const [
+        destinations: [
           NavigationDestination(
             icon: Icon(Icons.home_outlined),
             selectedIcon: Icon(Icons.home_rounded),
-            label: 'Inicio',
+            label: tr(context, 'Inicio'),
           ),
           NavigationDestination(
             icon: Icon(Icons.chat_bubble_outline_rounded),
             selectedIcon: Icon(Icons.chat_bubble_rounded),
-            label: 'Chat',
+            label: tr(context, 'Chat'),
           ),
           NavigationDestination(
             icon: Icon(Icons.favorite_border_rounded),
             selectedIcon: Icon(Icons.favorite_rounded),
-            label: 'Nosotros',
+            label: tr(context, 'Nosotros'),
           ),
           NavigationDestination(
             icon: Icon(Icons.settings_outlined),
             selectedIcon: Icon(Icons.settings_rounded),
-            label: 'Ajustes',
+            label: tr(context, 'Ajustes'),
           ),
         ],
       ),
@@ -361,18 +382,20 @@ class _ConnectionBar extends StatelessWidget {
           } else if (session.transport == ChatTransport.wifiDirect) {
             status = 'Pareja conectada';
           } else if (lastTime != null) {
-            status = 'Última actividad de tu pareja · $lastTime';
+            status = tr(context, 'Última actividad de tu pareja · {hora}', {
+              'hora': lastTime,
+            });
           } else {
             status = 'Esperando actividad de tu pareja';
           }
           return ListTile(
             dense: true,
             leading: Icon(session.ready ? Icons.link : Icons.link_off),
-            title: Text(session.label),
-            subtitle: Text(status),
+            title: Text(tr(context, session.label)),
+            subtitle: Text(tr(context, status)),
             trailing: TextButton(
               onPressed: onDisconnect,
-              child: const Text('Desconectar'),
+              child: const CopyText('Desconectar'),
             ),
           );
         },

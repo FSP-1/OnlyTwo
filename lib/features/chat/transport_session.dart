@@ -2,9 +2,20 @@ import 'dart:async';
 
 import 'package:flutter/widgets.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
 import '../pairing/pairing_repository.dart';
 import 'chat_message.dart';
 import 'private_chat_controller.dart';
+
+final _sentFrames = RegExp(r'^Tramas enviadas: (\d+)\.');
+
+String localizedTransportStatus(BuildContext context, String status) {
+  final sent = _sentFrames.firstMatch(status);
+  if (sent == null) return tr(context, status);
+  final summary = tr(context, 'Tramas enviadas: {n}.', {'n': sent[1]!});
+  final detail = status.substring(sent.end).trim();
+  return detail.isEmpty ? summary : '$summary ${tr(context, detail)}';
+}
 
 class TransportSession extends ChangeNotifier {
   TransportSession(this.transport, {required this.activity});

@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
 import '../appearance/appearance_screen.dart';
 import '../appearance/appearance_settings.dart';
 import '../backup/local_backup_screen.dart';
@@ -21,11 +22,13 @@ class LocalProfileScreen extends StatefulWidget {
     required this.identity,
     required this.pairing,
     this.appearance,
+    this.language,
   });
 
   final LocalIdentityRepository identity;
   final PairingRepository pairing;
   final AppearanceController? appearance;
+  final LanguagePreference? language;
 
   @override
   State<LocalProfileScreen> createState() => _LocalProfileScreenState();
@@ -52,7 +55,7 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Mi perfil'),
+      title: const CopyText('Mi perfil'),
       actions: [
         const HelpButton(HelpTopic.settings),
         IconButton(
@@ -108,17 +111,48 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
                   const SizedBox(height: 8),
                   OutlinedButton(
                     onPressed: _model.busy ? null : _load,
-                    child: const Text('Reintentar'),
+                    child: const CopyText('Reintentar'),
                   ),
                 ],
               ] else ...[
-                ProfileEditor(repository: widget.identity, profile: profile),
+                ProfileEditor(
+                  repository: widget.identity,
+                  profile: profile,
+                ),
+                if (widget.language case final language?)
+                  ListTile(
+                    leading: const Icon(Icons.language),
+                    title: Text(tr(context, 'Idioma')),
+                    trailing: DropdownButton<String>(
+                      value: language.value.languageCode,
+                      items: const [
+                        DropdownMenuItem(value: 'es', child: Text('Español')),
+                        DropdownMenuItem(value: 'en', child: Text('English')),
+                      ],
+                      onChanged: (value) async {
+                        if (value == null) return;
+                        try {
+                          await language.select(value);
+                        } catch (_) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(
+                                content: Text(
+                                  tr(context, 'No se pudo guardar el idioma.'),
+                                ),
+                              ),
+                            );
+                          }
+                        }
+                      },
+                    ),
+                  ),
                 const SizedBox(height: 16),
                 if (widget.appearance case final appearance?)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.palette_outlined),
-                    title: const Text('Apariencia'),
+                    title: const CopyText('Apariencia'),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () => Navigator.of(context).push(
                       MaterialPageRoute<void>(
@@ -130,7 +164,7 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
                 ListTile(
                   contentPadding: EdgeInsets.zero,
                   leading: const Icon(Icons.folder_outlined),
-                  title: const Text('Datos y copias'),
+                  title: const CopyText('Datos y copias'),
                   trailing: const Icon(Icons.chevron_right),
                   onTap: () => Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -139,7 +173,7 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
                   ),
                 ),
                 const SizedBox(height: 16),
-                const Text('Identificador de instalación'),
+                const CopyText('Identificador de instalación'),
                 const SizedBox(height: 8),
                 SelectableText(profile.installationId),
                 const SizedBox(height: 16),
@@ -149,7 +183,7 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
                       builder: (_) => PrivateChatScreen(repository: _pairing),
                     ),
                   ),
-                  child: const Text('Chat privado'),
+                  child: const CopyText('Chat privado'),
                 ),
                 const SizedBox(height: 16),
                 OutlinedButton(
@@ -158,7 +192,7 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
                       builder: (_) => PairingScreen(repository: _pairing),
                     ),
                   ),
-                  child: const Text('Vincular dispositivos'),
+                  child: const CopyText('Vincular dispositivos'),
                 ),
               ],
             ],

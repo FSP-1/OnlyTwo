@@ -2,6 +2,8 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
@@ -70,7 +72,7 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
   void _error(String message) {
     if (mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+          .showSnackBar(SnackBar(content: CopyText(message)));
     }
   }
 
@@ -87,7 +89,7 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
             content: TextFormField(
               initialValue: title,
               decoration: InputDecoration(
-                labelText: 'Título',
+                labelText: tr(context, 'Título'),
                 counterText: '$bytes / $maxGoalTitleBytes bytes',
                 errorText: bytes > maxGoalTitleBytes
                     ? 'El título es demasiado largo.'
@@ -98,13 +100,13 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(context),
-                child: const Text('Cancelar'),
+                child: const CopyText('Cancelar'),
               ),
               FilledButton(
                 onPressed: bytes == 0 || bytes > maxGoalTitleBytes
                     ? null
                     : () => Navigator.pop(context, title),
-                child: const Text('Guardar'),
+                child: const CopyText('Guardar'),
               ),
             ],
           );
@@ -120,16 +122,16 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('¿Borrar la meta?'),
-        content: const Text('El borrado se compartirá al sincronizar.'),
+        title: const CopyText('¿Borrar la meta?'),
+        content: const CopyText('El borrado se compartirá al sincronizar.'),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
+            child: const CopyText('Cancelar'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Borrar'),
+            child: const CopyText('Borrar'),
           ),
         ],
       ),
@@ -146,10 +148,12 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
-        if (goals.isEmpty) const Center(child: Text('Todavía no hay metas.')),
-        if (pending.isNotEmpty) const ListTile(title: Text('Pendientes')),
+        if (goals.isEmpty)
+          const Center(child: CopyText('Todavía no hay metas.')),
+        if (pending.isNotEmpty) const ListTile(title: CopyText('Pendientes')),
         for (final goal in pending) _tile(goal, editable),
-        if (completed.isNotEmpty) const ListTile(title: Text('Completadas')),
+        if (completed.isNotEmpty)
+          const ListTile(title: CopyText('Completadas')),
         for (final goal in completed) _tile(goal, editable),
       ],
     );
@@ -173,11 +177,11 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
       title: Text(goal.details.title),
       trailing: editable
           ? PopupMenuButton<bool>(
-              tooltip: 'Opciones de la meta',
+              tooltip: tr(context, 'Opciones de la meta'),
               onSelected: (remove) => remove ? _delete(goal) : _edit(goal),
               itemBuilder: (_) => const [
-                PopupMenuItem(value: false, child: Text('Editar')),
-                PopupMenuItem(value: true, child: Text('Borrar')),
+                PopupMenuItem(value: false, child: CopyText('Editar')),
+                PopupMenuItem(value: true, child: CopyText('Borrar')),
               ],
             )
           : null,
@@ -190,7 +194,7 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
       actions: [
         HelpButton(HelpTopic.goals, readOnly: widget.repository == null),
       ],
-      title: Text(
+      title: CopyText(
         widget.repository == null ? 'Metas archivadas' : 'Metas compartidas',
       ),
     ),
@@ -203,7 +207,7 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
                 return Center(
                   child: TextButton(
                     onPressed: _refresh,
-                    child: const Text('Volver a cargar las metas'),
+                    child: const CopyText('Volver a cargar las metas'),
                   ),
                 );
               }
@@ -213,7 +217,7 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
               }
               if (!state.active) {
                 return const Center(
-                  child: Text(
+                  child: CopyText(
                     'Vincula los móviles para usar la lista de metas.',
                   ),
                 );
@@ -231,20 +235,26 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
                         FilledButton.icon(
                           onPressed: _busy ? null : () => _edit(),
                           icon: const Icon(Icons.add),
-                          label: const Text('Nueva meta'),
+                          label: const CopyText('Nueva meta'),
                         ),
                         if (state.pending > 0) ...[
                           Text(
-                            state.pending == 1
-                                ? '1 cambio pendiente'
-                                : '${state.pending} cambios pendientes',
+                            tr(
+                              context,
+                              state.pending == 1
+                                  ? '1 cambio pendiente'
+                                  : '{n} cambios pendientes',
+                              {'n': state.pending},
+                            ),
                           ),
                           if (!widget.automaticSync)
                             TextButton(
                               onPressed: _busy
                                   ? null
                                   : () => Navigator.pop(context, true),
-                              child: const Text('Ir al chat para sincronizar'),
+                              child: const CopyText(
+                                'Ir al chat para sincronizar',
+                              ),
                             ),
                         ],
                       ],

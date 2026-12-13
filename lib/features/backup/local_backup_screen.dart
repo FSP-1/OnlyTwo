@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import 'local_backup.dart';
@@ -57,18 +59,18 @@ class _LocalBackupScreenState extends State<LocalBackupScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('¿Exportar un JSON legible?'),
+        title: const CopyText('¿Exportar un JSON legible?'),
         content: const Text(
           'Cualquiera que abra el archivo podrá leer su contenido.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
+            child: const CopyText('Cancelar'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Exportar'),
+            child: const CopyText('Exportar'),
           ),
         ],
       ),
@@ -127,7 +129,7 @@ class _LocalBackupScreenState extends State<LocalBackupScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Datos y copias'),
+      title: const CopyText('Datos y copias'),
       actions: const [HelpButton(HelpTopic.backup)],
     ),
     body: ListView(
@@ -135,7 +137,7 @@ class _LocalBackupScreenState extends State<LocalBackupScreen> {
       children: [
         ListTile(
           leading: const Icon(Icons.file_download_outlined),
-          title: const Text('Exportar datos en JSON'),
+          title: const CopyText('Exportar datos en JSON'),
           subtitle: const Text(
             'Archivo legible con el contenido de tus relaciones.',
           ),
@@ -143,7 +145,7 @@ class _LocalBackupScreenState extends State<LocalBackupScreen> {
         ),
         ListTile(
           leading: const Icon(Icons.lock_outline),
-          title: const Text('Crear copia cifrada'),
+          title: const CopyText('Crear copia cifrada'),
           subtitle: const Text(
             'Guarda una copia local protegida con contraseña.',
           ),
@@ -151,7 +153,7 @@ class _LocalBackupScreenState extends State<LocalBackupScreen> {
         ),
         ListTile(
           leading: const Icon(Icons.restore),
-          title: const Text('Restaurar copia'),
+          title: const CopyText('Restaurar copia'),
           subtitle: const Text(
             'Añade las relaciones recuperadas al historial de solo lectura.',
           ),
@@ -159,7 +161,7 @@ class _LocalBackupScreenState extends State<LocalBackupScreen> {
         ),
         if (_busy) const LinearProgressIndicator(),
         if (_status case final status?)
-          Semantics(liveRegion: true, child: Text(status)),
+          Semantics(liveRegion: true, child: CopyText(status)),
       ],
     ),
   );
@@ -199,7 +201,7 @@ class _PasswordDialogState extends State<_PasswordDialog> {
             obscureText: true,
             autocorrect: false,
             enableSuggestions: false,
-            decoration: const InputDecoration(labelText: 'Contraseña'),
+            decoration: InputDecoration(labelText: tr(context, 'Contraseña')),
             onChanged: (value) => setState(() => _password = value),
           ),
           if (creating)
@@ -207,8 +209,8 @@ class _PasswordDialogState extends State<_PasswordDialog> {
               obscureText: true,
               autocorrect: false,
               enableSuggestions: false,
-              decoration: const InputDecoration(
-                labelText: 'Repetir contraseña',
+              decoration: InputDecoration(
+                labelText: tr(context, 'Repetir contraseña'),
               ),
               onChanged: (value) => setState(() => _confirmation = value),
             ),
@@ -217,7 +219,7 @@ class _PasswordDialogState extends State<_PasswordDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
+          child: const CopyText('Cancelar'),
         ),
         FilledButton(
           onPressed: allowed ? () => Navigator.pop(context, _password) : null,

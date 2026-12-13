@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../../core/device/local_photo_picker.dart';
 import 'local_identity_repository.dart';
 
@@ -11,12 +13,14 @@ class ProfileEditor extends StatefulWidget {
     required this.profile,
     this.onboarding = false,
     this.onSaved,
+    this.afterSaved,
   });
 
   final LocalIdentityRepository repository;
   final LocalProfile profile;
   final bool onboarding;
   final ValueChanged<LocalProfile>? onSaved;
+  final Future<void> Function()? afterSaved;
 
   @override
   State<ProfileEditor> createState() => _ProfileEditorState();
@@ -59,10 +63,10 @@ class _ProfileEditorState extends State<ProfileEditor> {
       firstDate: DateTime(1900),
       lastDate: today,
       initialDatePickerMode: DatePickerMode.year,
-      helpText: 'Fecha de nacimiento',
-      cancelText: 'Cancelar',
-      confirmText: 'Aceptar',
-      fieldLabelText: 'Fecha de nacimiento',
+      helpText: tr(context, 'Fecha de nacimiento'),
+      cancelText: tr(context, 'Cancelar'),
+      confirmText: tr(context, 'Aceptar'),
+      fieldLabelText: tr(context, 'Fecha de nacimiento'),
     );
     if (mounted && value != null) {
       setState(() => _birthday = LocalProfile.civilDate(value));
@@ -87,6 +91,8 @@ class _ProfileEditorState extends State<ProfileEditor> {
       );
       if (!mounted) return;
       _name.text = profile.displayName;
+      await widget.afterSaved?.call();
+      if (!mounted) return;
       if (!widget.onboarding) setState(() => _status = 'Perfil guardado.');
       widget.onSaved?.call(profile);
     } catch (_) {
@@ -119,14 +125,16 @@ class _ProfileEditorState extends State<ProfileEditor> {
               children: [
                 TextButton(
                   onPressed: _busy ? null : _pickPhoto,
-                  child: Text(_photo == null ? 'Añadir foto' : 'Cambiar foto'),
+                  child: CopyText(
+                    _photo == null ? 'Añadir foto' : 'Cambiar foto',
+                  ),
                 ),
                 if (_photo != null)
                   TextButton(
                     onPressed: _busy
                         ? null
                         : () => setState(() => _photo = null),
-                    child: const Text('Quitar foto'),
+                    child: const CopyText('Quitar foto'),
                   ),
               ],
             ),
@@ -134,7 +142,9 @@ class _ProfileEditorState extends State<ProfileEditor> {
           TextFormField(
             controller: _name,
             enabled: !_busy,
-            decoration: const InputDecoration(labelText: 'Nombre del perfil'),
+            decoration: InputDecoration(
+              labelText: tr(context, 'Nombre del perfil'),
+            ),
             textCapitalization: TextCapitalization.words,
             validator: (value) {
               final name = (value ?? '').trim();
@@ -150,19 +160,22 @@ class _ProfileEditorState extends State<ProfileEditor> {
             icon: const Icon(Icons.cake_outlined),
             label: Text(
               birthday == null
-                  ? 'Elegir fecha de nacimiento'
-                  : 'Nacimiento · ${MaterialLocalizations.of(context).formatCompactDate(birthday)}',
+                  ? tr(context, 'Elegir fecha de nacimiento')
+                  : tr(context, 'Nacimiento · {fecha}', {
+                      'fecha': MaterialLocalizations.of(context)
+                          .formatCompactDate(birthday),
+                    }),
             ),
           ),
           const SizedBox(height: 12),
           FilledButton(
             onPressed: _busy ? null : _save,
-            child: Text(widget.onboarding ? 'Continuar' : 'Guardar perfil'),
+            child: CopyText(widget.onboarding ? 'Continuar' : 'Guardar perfil'),
           ),
           if (_status case final status?)
             Padding(
               padding: const EdgeInsets.only(top: 8),
-              child: Semantics(liveRegion: true, child: Text(status)),
+              child: Semantics(liveRegion: true, child: CopyText(status)),
             ),
         ],
       ),
