@@ -118,6 +118,7 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
                 ProfileEditor(
                   repository: widget.identity,
                   profile: profile,
+                  afterSaved: _pairing.publishLocalProfile,
                 ),
                 if (widget.language case final language?)
                   ListTile(

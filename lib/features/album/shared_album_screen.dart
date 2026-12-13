@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../../core/device/local_photo_picker.dart';
 import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
@@ -63,7 +65,7 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
   void _error(String message) {
     if (mounted) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+          .showSnackBar(SnackBar(content: CopyText(message)));
     }
   }
 
@@ -81,16 +83,18 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
     final remove = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('¿Quitar esta foto?'),
-        content: const Text('Se quitará del álbum compartido al sincronizar.'),
+        title: const CopyText('¿Quitar esta foto?'),
+        content: const CopyText(
+          'Se quitará del álbum compartido al sincronizar.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text('Cancelar'),
+            child: const CopyText('Cancelar'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Quitar'),
+            child: const CopyText('Quitar'),
           ),
         ],
       ),
@@ -101,7 +105,7 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Recuerdos'),
+      title: const CopyText('Recuerdos'),
       actions: const [HelpButton(HelpTopic.album)],
     ),
     body: FutureBuilder<_Album>(
@@ -111,7 +115,7 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
           return Center(
             child: TextButton(
               onPressed: () => _change(() async {}),
-              child: const Text('Volver a cargar el álbum'),
+              child: const CopyText('Volver a cargar el álbum'),
             ),
           );
         }
@@ -121,7 +125,7 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
         }
         if (!album.active) {
           return const Center(
-            child: Text('Vincula los móviles para usar el álbum.'),
+            child: CopyText('Vincula los móviles para usar el álbum.'),
           );
         }
         return Column(
@@ -137,20 +141,24 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
                   FilledButton.icon(
                     onPressed: _busy ? null : _add,
                     icon: const Icon(Icons.add_photo_alternate_outlined),
-                    label: const Text('Añadir foto'),
+                    label: const CopyText('Añadir foto'),
                   ),
                   if (album.pending > 0) ...[
                     Text(
-                      album.pending == 1
-                          ? '1 cambio pendiente'
-                          : '${album.pending} cambios pendientes',
+                      tr(
+                        context,
+                        album.pending == 1
+                            ? '1 cambio pendiente'
+                            : '{n} cambios pendientes',
+                        {'n': album.pending},
+                      ),
                     ),
                     if (!widget.automaticSync)
                       TextButton(
                         onPressed: _busy
                             ? null
                             : () => Navigator.pop(context, true),
-                        child: const Text('Ir al chat para sincronizar'),
+                        child: const CopyText('Ir al chat para sincronizar'),
                       ),
                   ],
                 ],
@@ -180,7 +188,7 @@ class ArchivedAlbumScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Álbum archivado'),
+      title: const CopyText('Álbum archivado'),
       actions: const [HelpButton(HelpTopic.album, readOnly: true)],
     ),
     body: _PhotoGrid(photos: photos),
@@ -199,7 +207,7 @@ class _PhotoGrid extends StatelessWidget {
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         padding: const EdgeInsets.all(24),
-        children: const [Center(child: Text('Todavía no hay fotos.'))],
+        children: const [Center(child: CopyText('Todavía no hay fotos.'))],
       );
     }
     return GridView.builder(
@@ -231,7 +239,7 @@ class _PhotoGrid extends StatelessWidget {
                       actions: [
                         TextButton(
                           onPressed: () => Navigator.pop(context),
-                          child: const Text('Cerrar'),
+                          child: const CopyText('Cerrar'),
                         ),
                       ],
                     ),
@@ -253,7 +261,7 @@ class _PhotoGrid extends StatelessWidget {
                 ),
                 trailing: !photo.incoming && onRemove != null
                     ? IconButton(
-                        tooltip: 'Quitar foto',
+                        tooltip: tr(context, 'Quitar foto'),
                         onPressed: () => onRemove!(photo),
                         icon: const Icon(Icons.delete_outline),
                       )
@@ -290,7 +298,7 @@ class _PhotoCaptionDialogState extends State<_PhotoCaptionDialog> {
   Widget build(BuildContext context) {
     final tooLong = utf8.encode(_caption.trim()).length > maxAlbumCaptionBytes;
     return AlertDialog(
-      title: const Text('Añadir recuerdo'),
+      title: const CopyText('Añadir recuerdo'),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -298,7 +306,7 @@ class _PhotoCaptionDialogState extends State<_PhotoCaptionDialog> {
             SizedBox(height: 144, child: _image(widget.image)),
             TextField(
               decoration: InputDecoration(
-                labelText: 'Pie de foto (opcional)',
+                labelText: tr(context, 'Pie de foto (opcional)'),
                 errorText: tooLong ? 'Máximo 80 bytes' : null,
               ),
               onChanged: (value) => setState(() => _caption = value),
@@ -309,11 +317,11 @@ class _PhotoCaptionDialogState extends State<_PhotoCaptionDialog> {
       actions: [
         TextButton(
           onPressed: () => Navigator.pop(context),
-          child: const Text('Cancelar'),
+          child: const CopyText('Cancelar'),
         ),
         FilledButton(
           onPressed: tooLong ? null : () => Navigator.pop(context, _caption),
-          child: const Text('Guardar foto'),
+          child: const CopyText('Guardar foto'),
         ),
       ],
     );

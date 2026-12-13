@@ -2,28 +2,14 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
 import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
 import 'shared_calendar_event.dart';
 
-const _months = [
-  'Enero',
-  'Febrero',
-  'Marzo',
-  'Abril',
-  'Mayo',
-  'Junio',
-  'Julio',
-  'Agosto',
-  'Septiembre',
-  'Octubre',
-  'Noviembre',
-  'Diciembre',
-];
-
-String _dateLabel(DateTime day) =>
-    '${day.day} de ${_months[day.month - 1].toLowerCase()} de ${day.year}';
+String _dateLabel(BuildContext context, DateTime day) =>
+    MaterialLocalizations.of(context).formatFullDate(day);
 
 typedef _CalendarView = ({
   bool active,
@@ -96,20 +82,43 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
     });
   }
 
+  Future<void> _anniversary(SharedCalendarEvent? event) async {
+    final day = event?.details.day ?? _selected;
+    final picked = await showDatePicker(
+      context: context,
+      initialDate: day.year < 1900
+          ? DateTime(1900)
+          : DateTime(day.year, day.month, day.day),
+      firstDate: DateTime(1900),
+      lastDate: DateTime(9999, 12, 31),
+      helpText: tr(context, 'Fecha de aniversario'),
+    );
+    if (picked == null || !mounted) return;
+    await _change(() async {
+      await widget.repository.saveAnniversary(picked);
+      if (mounted) {
+        setState(() {
+          _selected = CalendarDetails.civilDay(picked);
+          _month = DateTime.utc(picked.year, picked.month);
+        });
+      }
+    });
+  }
+
   Future<void> _delete(SharedCalendarEvent event) async {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('¿Eliminar esta cita?'),
+        title: const CopyText('¿Eliminar esta cita?'),
         content: Text(event.details.title),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Cancelar'),
+            child: const CopyText('Cancelar'),
           ),
           FilledButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Eliminar'),
+            child: const CopyText('Eliminar'),
           ),
         ],
       ),
@@ -156,7 +165,7 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const Text('Calendario compartido'),
+      title: const CopyText('Calendario compartido'),
       actions: const [HelpButton(HelpTopic.calendar)],
     ),
     body: SafeArea(
@@ -172,20 +181,24 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
             return Center(
               child: OutlinedButton(
                 onPressed: _refresh,
-                child: const Text('Reintentar cargar calendario'),
+                child: const CopyText('Reintentar cargar calendario'),
               ),
             );
           }
           if (!calendar.active) {
             return const Center(
-              child: Text('Vincula los móviles para usar el calendario.'),
+              child: CopyText('Vincula los móviles para usar el calendario.'),
             );
           }
+          final anniversary = calendar.events
+              .where((event) => event.isAnniversary)
+              .firstOrNull;
           final agenda = calendar.events.where(
-            (event) => event.details.day == _selected,
+            (event) => event.dayIn(_selected.year) == _selected,
           );
           final dates = calendar.events
-              .map((event) => event.details.day)
+              .map((event) => event.dayIn(_month.year))
+              .nonNulls
               .toSet();
           return RefreshIndicator(
             onRefresh: _refresh,
@@ -204,47 +217,81 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
                 ),
                 const SizedBox(height: 16),
                 Text(
-                  _dateLabel(_selected),
+                  _dateLabel(context, _selected),
                   style: Theme.of(context).textTheme.titleMedium,
                 ),
                 if (agenda.isEmpty)
                   const Padding(
                     padding: EdgeInsets.symmetric(vertical: 8),
-                    child: Text('No hay citas para este día.'),
+                    child: CopyText('No hay citas para este día.'),
                   ),
                 for (final event in agenda)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
                     leading: const Icon(Icons.event_outlined),
-                    title: Text(event.details.title),
-                    trailing: PopupMenuButton<bool>(
-                      tooltip: 'Opciones de ${event.details.title}',
-                      enabled: !_busy,
-                      onSelected: (edit) =>
-                          edit ? _edit(event) : _delete(event),
-                      itemBuilder: (_) => const [
-                        PopupMenuItem(value: true, child: Text('Editar')),
-                        PopupMenuItem(value: false, child: Text('Eliminar')),
-                      ],
+                    title: Text(
+                      event.isAnniversary
+                          ? tr(context, 'Aniversario')
+                          : event.details.title,
                     ),
+                    trailing: event.isAnniversary
+                        ? IconButton(
+                            onPressed: _busy ? null : () => _anniversary(event),
+                            icon: const Icon(Icons.edit_outlined),
+                            tooltip: tr(context, 'Editar aniversario'),
+                          )
+                        : PopupMenuButton<bool>(
+                            tooltip: tr(context, 'Opciones de {titulo}', {
+                              'titulo': event.details.title,
+                            }),
+                            enabled: !_busy,
+                            onSelected: (edit) =>
+                                edit ? _edit(event) : _delete(event),
+                            itemBuilder: (_) => const [
+                              PopupMenuItem(
+                                value: true,
+                                child: CopyText('Editar'),
+                              ),
+                              PopupMenuItem(
+                                value: false,
+                                child: CopyText('Eliminar'),
+                              ),
+                            ],
+                          ),
                   ),
                 const SizedBox(height: 8),
                 FilledButton.icon(
                   onPressed: _busy ? null : () => _edit(),
                   icon: const Icon(Icons.add),
-                  label: const Text('Añadir cita'),
+                  label: const CopyText('Añadir cita'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: _busy ? null : () => _anniversary(anniversary),
+                  icon: const Icon(Icons.favorite_border),
+                  label: Text(
+                    tr(
+                      context,
+                      anniversary == null
+                          ? 'Fijar aniversario'
+                          : 'Editar aniversario',
+                    ),
+                  ),
                 ),
                 if (calendar.pending > 0) ...[
                   const SizedBox(height: 16),
                   Text(
-                    calendar.pending == 1
-                        ? '1 cambio pendiente de sincronizar'
-                        : '${calendar.pending} cambios pendientes de sincronizar',
+                    tr(
+                      context,
+                      calendar.pending == 1
+                          ? '1 cambio pendiente de sincronizar'
+                          : '{n} cambios pendientes de sincronizar',
+                      {'n': calendar.pending},
+                    ),
                   ),
                   if (!widget.automaticSync)
                     OutlinedButton(
                       onPressed: () => Navigator.pop(context, true),
-                      child: const Text('Ir al chat'),
+                      child: const CopyText('Ir al chat'),
                     ),
                 ],
               ],
@@ -274,27 +321,32 @@ class _MonthGrid extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final color = Theme.of(context).colorScheme;
-    const weekdays = ['L', 'M', 'X', 'J', 'V', 'S', 'D'];
-    final offset = month.weekday - DateTime.monday;
+    final locale = MaterialLocalizations.of(context);
+    final firstDay = locale.firstDayOfWeekIndex;
+    final weekdays = List.generate(
+      7,
+      (index) => locale.narrowWeekdays[(firstDay + index) % 7],
+    );
+    final offset = (month.weekday % 7 - firstDay + 7) % 7;
     final days = DateTime.utc(month.year, month.month + 1, 0).day;
     return Column(
       children: [
         Row(
           children: [
             IconButton(
-              tooltip: 'Mes anterior',
+              tooltip: tr(context, 'Mes anterior'),
               onPressed: () => onMonth(-1),
               icon: const Icon(Icons.chevron_left),
             ),
             Expanded(
               child: Text(
-                '${_months[month.month - 1]} ${month.year}',
+                locale.formatMonthYear(month),
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.titleLarge,
               ),
             ),
             IconButton(
-              tooltip: 'Mes siguiente',
+              tooltip: tr(context, 'Mes siguiente'),
               onPressed: () => onMonth(1),
               icon: const Icon(Icons.chevron_right),
             ),
@@ -356,7 +408,11 @@ class _Day extends StatelessWidget {
     final active = selected == day;
     final hasEvents = dates.contains(day);
     return Semantics(
-      label: hasEvents ? '${_dateLabel(day)}, con citas' : _dateLabel(day),
+      label: hasEvents
+          ? tr(context, '{fecha}, con citas', {
+              'fecha': _dateLabel(context, day),
+            })
+          : _dateLabel(context, day),
       button: true,
       selected: active,
       excludeSemantics: true,
@@ -446,13 +502,13 @@ class _EventDialogState extends State<_EventDialog> {
           TextButton.icon(
             onPressed: _pickDate,
             icon: const Icon(Icons.calendar_today_outlined),
-            label: Text(_dateLabel(_day)),
+            label: Text(_dateLabel(context, _day)),
           ),
           TextFormField(
             controller: _title,
             autofocus: true,
-            decoration: const InputDecoration(
-              labelText: 'Título de la cita',
+            decoration: InputDecoration(
+              labelText: tr(context, 'Título de la cita'),
               helperText: 'Hasta 26 bytes UTF-8',
             ),
             validator: (value) {
@@ -470,7 +526,7 @@ class _EventDialogState extends State<_EventDialog> {
     actions: [
       TextButton(
         onPressed: () => Navigator.pop(context),
-        child: const Text('Cancelar'),
+        child: const CopyText('Cancelar'),
       ),
       FilledButton(
         onPressed: () {
@@ -481,7 +537,7 @@ class _EventDialogState extends State<_EventDialog> {
             );
           }
         },
-        child: const Text('Guardar'),
+        child: const CopyText('Guardar'),
       ),
     ],
   );

@@ -14,6 +14,7 @@ import '../goals/shared_goal.dart';
 import '../journal/journal_entry.dart';
 import '../chat/chat_message.dart';
 import '../couple/couple_activity.dart';
+import '../couple/shared_partner_profile.dart';
 import '../identity/local_identity_repository.dart';
 import '../timeline/relationship_milestone.dart';
 import 'pairing_protocol.dart';
@@ -60,6 +61,7 @@ typedef CoupleSummary = ({
   int pendingMessages,
   int archivedRelationships,
   CoupleActivity activity,
+  LocalProfile localProfile,
 });
 
 class PairingRepository {
@@ -108,6 +110,7 @@ class PairingRepository {
           .length,
       archivedRelationships: state.archives.length,
       activity: state.activity,
+      localProfile: await _identity.load(),
     );
   });
 
@@ -318,7 +321,8 @@ class PairingRepository {
         final state = await _current();
         final pending = {
           for (final entry in state.activity.own.values)
-            if (entry.pending && entry.event.isAlbum) entry.event.target,
+            if (entry.pending && entry.event.isAlbum && !entry.event.isProfile)
+              entry.event.target,
         };
         return (
           active: state.session?.active == true,
@@ -423,7 +427,15 @@ class PairingRepository {
     await _changeCalendar(id, CalendarDetails(day: civilDay, title: title));
   }
 
-  Future<void> deleteCalendarEvent(String id) => _changeCalendar(id, null);
+  Future<void> saveAnniversary(DateTime day) =>
+      saveCalendarEvent(day, 'Aniversario', id: anniversaryEventId);
+
+  Future<void> deleteCalendarEvent(String id) {
+    if (id == anniversaryEventId) {
+      throw const TransportException('Cambia la fecha desde Aniversario.');
+    }
+    return _changeCalendar(id, null);
+  }
 
   Future<void> _changeCalendar(
     String? id,
@@ -441,7 +453,7 @@ class PairingRepository {
       target,
       ownWinsTie: session.role == PairingRole.inviter,
     );
-    if (id != null && previous?.details == null) {
+    if (id != null && id != anniversaryEventId && previous?.details == null) {
       throw const TransportException('Esta cita ya no está en el calendario.');
     }
     if (previous?.revision == 0xffffffff) {
@@ -488,9 +500,11 @@ class PairingRepository {
       ownWinsTie: session.role == PairingRole.inviter,
     ))
       RelationshipMilestone(
-        MilestoneKind.calendar,
+        event.isAnniversary
+            ? MilestoneKind.anniversary
+            : MilestoneKind.calendar,
         event.details.day,
-        title: event.details.title,
+        title: event.isAnniversary ? null : event.details.title,
       ),
   ];
 
@@ -632,6 +646,56 @@ class PairingRepository {
     );
   });
 
+  Future<void> publishLocalProfile() => _serial(() async {
+    final state = await _current();
+    if (state.session?.active != true) return;
+    final local = await _identity.load();
+    final previous = state.activity.sharedProfile(incoming: false);
+    if (previous == null && local.displayName.isEmpty && local.photo == null) {
+      return;
+    }
+    final payload = SharedPartnerProfile(
+      local.displayName,
+      local.photo,
+    ).encode();
+    if (previous != null &&
+        base64Encode(previous.profile.encode()) == base64Encode(payload)) {
+      return;
+    }
+    final revision = (previous?.revision ?? 0) + 1;
+    if (revision > 0xffffffff) {
+      throw const TransportException('El perfil agotó su contador de cambios.');
+    }
+    final target = const Uuid().v4();
+    final total = (payload.length + albumPartBytes - 1) ~/ albumPartBytes;
+    final parts = [
+      for (var index = 0; index < total; index++)
+        PendingCoupleEvent(
+          CoupleEvent.album(
+            id: const Uuid().v4(),
+            target: target,
+            revision: revision,
+            isProfile: true,
+            albumPart: AlbumPart(
+              index: index,
+              total: total,
+              bytes: payload.sublist(
+                index * albumPartBytes,
+                min((index + 1) * albumPartBytes, payload.length),
+              ),
+            ),
+          ),
+          pending: true,
+        ),
+    ];
+    await _write(
+      state.withActivity(
+        state.activity.withProfileParts(parts, incoming: false),
+      ),
+      wakeSync: true,
+    );
+  });
+
   Future<void> setMood(CoupleMood mood) => _setCoupleEvent(mood.index);
 
   Future<void> setChatReaction(String id, CoupleReaction reaction) =>
@@ -747,6 +811,54 @@ class PairingRepository {
     return complete;
   }
 
+  Future<bool> _acceptProfilePart(_Lifecycle state, CoupleEvent event) async {
+    final activity = state.activity;
+    final records = activity.profileParts(incoming: true).toList();
+    if (records.any((entry) => entry.event.revision > event.revision)) {
+      return false;
+    }
+    final revision = records
+        .where((entry) => entry.event.revision == event.revision)
+        .toList();
+    final part = event.albumPart!;
+    if (revision.any(
+      (entry) =>
+          entry.event.target != event.target ||
+          entry.event.albumPart!.total != part.total,
+    )) {
+      return false;
+    }
+    final previous = activity.peer[event.scope]?.event;
+    if (previous != null &&
+        base64Encode(previous.encode()) != base64Encode(event.encode())) {
+      return false;
+    }
+    final next = [
+      ...revision.where((entry) => entry.event.scope != event.scope),
+      PendingCoupleEvent(event, pending: true),
+    ];
+    final complete = next.length == part.total;
+    if (complete &&
+        SharedPartnerProfile.assemble(
+              next.map((entry) => entry.event.albumPart!).toList(),
+            ) ==
+            null) {
+      return false;
+    }
+    final visible = complete ? null : activity.sharedProfile(incoming: true);
+    final merged = activity.withProfileParts([
+      if (visible != null)
+        ...records.where(
+          (entry) =>
+              entry.event.revision == visible.revision &&
+              visible.revision != event.revision,
+        ),
+      ...next,
+    ], incoming: true);
+    await _write(state.withActivity(merged), wakeSync: true);
+    return complete && previous == null;
+  }
+
   Future<bool> _acceptCoupleEvent(
     _Lifecycle updated,
     List<int> bytes,
@@ -755,6 +867,7 @@ class PairingRepository {
     final event = CoupleEvent.decode(bytes);
     if (event == null) return false;
     if (transport == ChatTransport.sms && event.requiresNearby) return false;
+    if (event.isProfile) return _acceptProfilePart(updated, event);
     if (event.isAlbum) {
       return _acceptAlbumEvent(updated, event);
     }

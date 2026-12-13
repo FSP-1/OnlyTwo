@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
+
 import '../appearance/appearance_settings.dart';
 import '../appearance/onlytwo_theme.dart';
 import '../appearance/retro_icon.dart';
@@ -34,7 +36,8 @@ class ChatHistory extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (messages.isEmpty) return const Text('Aún no hay mensajes.');
+    if (messages.isEmpty) return const CopyText('Aún no hay mensajes.');
+    final partner = activity.sharedProfile(incoming: true)?.profile.name;
     return SizedBox(
       height: height,
       child: ListView.separated(
@@ -47,6 +50,7 @@ class ChatHistory extends StatelessWidget {
           final react = onReaction;
           return _Bubble(
             message: message,
+            sender: message.incoming ? partner : null,
             reaction:
                 archivedReactions[message.id] ??
                 activity.reactionFor(message.id, incoming: message.incoming),
@@ -79,7 +83,7 @@ class _ReactionBadge extends StatelessWidget {
                     size: 18,
                   )
                 : const Icon(Icons.add_reaction_outlined, size: 18))
-          : Text(reaction.emoji, semanticsLabel: reaction.label),
+          : Text(reaction.emoji, semanticsLabel: tr(context, reaction.label)),
     ),
   );
 }
@@ -88,10 +92,12 @@ class _Bubble extends StatelessWidget {
   const _Bubble({
     required this.message,
     required this.reaction,
+    this.sender,
     this.onReaction,
   });
 
   final ChatMessage message;
+  final String? sender;
   final CoupleReaction reaction;
   final Future<void> Function(CoupleReaction)? onReaction;
 
@@ -107,7 +113,8 @@ class _Bubble extends StatelessWidget {
     final date = localizations.formatCompactDate(message.localTime);
     final time = localizations.formatTimeOfDay(
       TimeOfDay.fromDateTime(message.localTime),
-      alwaysUse24HourFormat: true,
+      alwaysUse24HourFormat:
+          Localizations.localeOf(context).languageCode == 'es',
     );
     final status = switch (message.state) {
       ChatMessageState.received => 'Recibido',
@@ -144,6 +151,8 @@ class _Bubble extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
+                if (message.incoming && (sender?.isNotEmpty ?? false))
+                  Text(sender!, style: theme.textTheme.labelLarge),
                 SelectableText(message.text),
                 Row(
                   children: [
@@ -151,7 +160,7 @@ class _Bubble extends StatelessWidget {
                       child: Padding(
                         padding: const EdgeInsets.only(top: 4, right: 6),
                         child: Text(
-                          '$date $time · $status',
+                          '$date $time · ${tr(context, status)}',
                           style: retro
                               ? theme.textTheme.labelSmall?.copyWith(
                                   fontFamily: pixelFont,
@@ -168,7 +177,7 @@ class _Bubble extends StatelessWidget {
                     if (onReaction != null)
                       PopupMenuButton<CoupleReaction>(
                         padding: EdgeInsets.zero,
-                        tooltip: 'Reaccionar',
+                        tooltip: tr(context, 'Reaccionar'),
                         child: _ReactionBadge(reaction),
                         onSelected: (choice) async {
                           try {
@@ -193,8 +202,8 @@ class _Bubble extends StatelessWidget {
                                 value: choice,
                                 child: Text(
                                   choice == CoupleReaction.none
-                                      ? choice.label
-                                      : '${choice.emoji}  ${choice.label}',
+                                      ? tr(context, choice.label)
+                                      : '${choice.emoji}  ${tr(context, choice.label)}',
                                 ),
                               ),
                         ],

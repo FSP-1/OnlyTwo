@@ -41,9 +41,25 @@ class CalendarDetails {
   }
 }
 
+const anniversaryEventId = 'c573948b-16cf-4e31-9023-b795b1046f10';
+
 class SharedCalendarEvent {
   const SharedCalendarEvent(this.id, this.details);
 
   final String id;
   final CalendarDetails details;
+
+  bool get isAnniversary => id == anniversaryEventId;
+
+  DateTime? dayIn(int year) {
+    final original = details.day;
+    if (!isAnniversary) return original.year == year ? original : null;
+    if (year < original.year) return null;
+    final lastDay = DateTime.utc(year, original.month + 1, 0).day;
+    return DateTime.utc(
+      year,
+      original.month,
+      original.day > lastDay ? lastDay : original.day,
+    );
+  }
 }

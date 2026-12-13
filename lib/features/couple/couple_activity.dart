@@ -8,6 +8,7 @@ import '../calendar/shared_calendar_event.dart';
 
 import '../goals/shared_goal.dart';
 import '../journal/journal_entry.dart';
+import 'shared_partner_profile.dart';
 
 enum CoupleMood {
   none('Sin estado'),
@@ -42,6 +43,7 @@ class CoupleEvent {
        details = null,
        isAlbum = false,
        albumPart = null,
+       isProfile = false,
        isJournal = false,
        journalNote = null,
        isGoal = false,
@@ -56,6 +58,7 @@ class CoupleEvent {
        value = details == null ? 0 : 1,
        isAlbum = false,
        albumPart = null,
+       isProfile = false,
        isJournal = false,
        journalNote = null,
        isGoal = false,
@@ -65,10 +68,11 @@ class CoupleEvent {
     required this.id,
     required String this.target,
     this.albumPart,
+    this.isProfile = false,
+    this.revision = 1,
   }) : isCalendar = false,
        details = null,
        isAlbum = true,
-       revision = 1,
        value = albumPart?.index ?? 0,
        isJournal = false,
        journalNote = null,
@@ -84,6 +88,7 @@ class CoupleEvent {
        details = null,
        isAlbum = false,
        albumPart = null,
+       isProfile = false,
        isJournal = true,
        value = journalNote == null ? 0 : 1,
        isGoal = false,
@@ -98,6 +103,7 @@ class CoupleEvent {
        details = null,
        isAlbum = false,
        albumPart = null,
+       isProfile = false,
        isJournal = false,
        journalNote = null,
        isGoal = true,
@@ -111,6 +117,7 @@ class CoupleEvent {
   static const _albumRemovalType = 5;
   static const _journalType = 6;
   static const _goalType = 7;
+  static const _profilePartType = 8;
   static const _headerLength = 23;
   static const _uuidLength = 16;
 
@@ -123,6 +130,7 @@ class CoupleEvent {
   final CalendarDetails? details;
   final bool isAlbum;
   final AlbumPart? albumPart;
+  final bool isProfile;
 
   final bool isJournal;
   final JournalNote? journalNote;
@@ -144,6 +152,7 @@ class CoupleEvent {
   String get scope {
     if (isGoal) return goalScope(target!);
     if (isJournal) return journalScope(target!);
+    if (isProfile) return 'profile:$revision:${albumPart!.index}';
     if (isAlbum) return albumScope(target!, albumPart?.index);
     return isCalendar ? calendarScope(target!) : target ?? '';
   }
@@ -242,8 +251,8 @@ class CoupleEvent {
           target: Uuid.unparse(bytes, offset: _headerLength),
           journalNote: note,
         );
-      case _albumPartType
-          when revision == 1 &&
+      case _albumPartType || _profilePartType
+          when (bytes[17] == _profilePartType || revision == 1) &&
               bytes.length > _headerLength + _uuidLength + 1 &&
               _isUuid(bytes, _headerLength):
         final dataOffset = _headerLength + _uuidLength;
@@ -257,6 +266,8 @@ class CoupleEvent {
           id: Uuid.unparse(bytes),
           target: Uuid.unparse(bytes, offset: _headerLength),
           albumPart: part,
+          isProfile: bytes[17] == _profilePartType,
+          revision: revision,
         );
       case _albumRemovalType
           when revision == 1 &&
@@ -299,7 +310,11 @@ class CoupleEvent {
         : isJournal
         ? _journalType
         : isAlbum
-        ? (part == null ? _albumRemovalType : _albumPartType)
+        ? (isProfile
+              ? _profilePartType
+              : part == null
+              ? _albumRemovalType
+              : _albumPartType)
         : isCalendar
         ? _calendarType
         : targetId == null
@@ -406,7 +421,7 @@ class CoupleActivity {
   List<AlbumPart> albumParts(String id, {required bool incoming}) => [
     for (final entry in (incoming ? peer : own).values)
       if (entry.event.albumPart case final AlbumPart part
-          when entry.event.target == id)
+          when entry.event.target == id && !entry.event.isProfile)
         part,
   ];
 
@@ -477,7 +492,7 @@ class CoupleActivity {
     final groups = <String, List<AlbumPart>>{};
     for (final entry in entries.values) {
       final part = entry.event.albumPart;
-      if (part != null) {
+      if (part != null && !entry.event.isProfile) {
         groups.putIfAbsent(entry.event.target!, () => []).add(part);
       }
     }
@@ -504,11 +519,47 @@ class CoupleActivity {
     ], incoming: incoming);
   }
 
+  Iterable<PendingCoupleEvent> profileParts({required bool incoming}) =>
+      (incoming ? peer : own).values.where((entry) => entry.event.isProfile);
+
+  ({int revision, SharedPartnerProfile profile})? sharedProfile({
+    required bool incoming,
+  }) {
+    final groups = <int, List<AlbumPart>>{};
+    for (final entry in profileParts(incoming: incoming)) {
+      groups
+          .putIfAbsent(entry.event.revision, () => [])
+          .add(entry.event.albumPart!);
+    }
+    final revisions = groups.keys.toList()..sort((a, b) => b.compareTo(a));
+    for (final revision in revisions) {
+      final profile = SharedPartnerProfile.assemble(groups[revision]!);
+      if (profile != null) return (revision: revision, profile: profile);
+    }
+    return null;
+  }
+
+  CoupleActivity withProfileParts(
+    Iterable<PendingCoupleEvent> parts, {
+    required bool incoming,
+  }) {
+    final entries = incoming ? peer : own;
+    final merged = Map<String, PendingCoupleEvent>.unmodifiable({
+      for (final entry in entries.entries)
+        if (!entry.value.event.isProfile) entry.key: entry.value,
+      for (final part in parts) part.event.scope: part,
+    });
+    return incoming
+        ? CoupleActivity(own: own, peer: merged)
+        : CoupleActivity(own: merged, peer: peer);
+  }
+
   CoupleActivity removeAlbumPhoto(CoupleEvent event, {required bool incoming}) {
     final entries = incoming ? peer : own;
     final updated = Map<String, PendingCoupleEvent>.unmodifiable({
       for (final entry in entries.entries)
         if (!entry.value.event.isAlbum ||
+            entry.value.event.isProfile ||
             entry.value.event.target != event.target)
           entry.key: entry.value,
       event.scope: PendingCoupleEvent(event, pending: true),

@@ -10,6 +10,7 @@ class PrivateChatController extends ChangeNotifier {
   final PairingRepository _repository;
   final ChatTransport _transport;
   bool _disposed = false;
+  bool _profileQueued = false;
   DateTime? lastPartnerActivity;
   final _submittedSmsEvents = <String>{};
   List<ChatMessage> messages = const [];
@@ -18,6 +19,14 @@ class PrivateChatController extends ChangeNotifier {
   int get maxTextBytes => _transport.maxTextBytes;
 
   Future<void> refresh() async {
+    if (!_profileQueued && _transport != ChatTransport.sms) {
+      _profileQueued = true;
+      try {
+        await _repository.publishLocalProfile();
+      } catch (_) {
+        _profileQueued = false;
+      }
+    }
     final history = await _repository.loadChat();
     final updates = await _repository.loadCoupleActivity();
     if (_disposed) return;
@@ -137,10 +146,12 @@ class PrivateChatController extends ChangeNotifier {
         final sms = _transport == ChatTransport.sms;
         albumHeld =
             sms &&
-            [
-              ...activity.peer.values,
-              ...activity.own.values,
-            ].any((entry) => entry.pending && entry.event.isAlbum);
+            [...activity.peer.values, ...activity.own.values].any(
+              (entry) =>
+                  entry.pending &&
+                  entry.event.isAlbum &&
+                  !entry.event.isProfile,
+            );
         journalHeld =
             sms &&
             [

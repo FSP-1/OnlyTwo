@@ -5,4 +5,5 @@
 3. Notificar a las vistas abiertas cuando el registro cambia y ocultar el acceso al chat mientras haya un transporte seleccionado.
 4. Contar caracteres visibles en el editor, conservar las validaciones del sobre y colocar las reacciones en el pie de la burbuja.
 5. Recuperar el emblema del Inicio y extender Retro a las burbujas, los indicadores y los accesos de funciones, respetando la paleta y el modo.
-6. Verificar los casos nuevos con canales simulados. Las pruebas bidireccionales en Android real se mantienen pendientes.
+6. Reutilizar los fragmentos autenticados para el perfil compartido. Usar una única fecha de aniversario sincronizable y proyectar su repetición en Calendario. Añadir filtros y tarjetas horizontales a la cronología.
+7. Verificar los casos nuevos con canales simulados. Las pruebas bidireccionales en Android real se mantienen pendientes.

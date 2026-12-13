@@ -1,4 +1,4 @@
-enum MilestoneKind { linked, calendar, photo, journal, unlinked }
+enum MilestoneKind { linked, calendar, photo, journal, unlinked, anniversary }
 
 class RelationshipMilestone {
   RelationshipMilestone(this.kind, DateTime date, {this.title})

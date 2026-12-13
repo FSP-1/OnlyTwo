@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/l10n/onlytwo_localization.dart';
 import '../appearance/appearance_settings.dart';
 import '../appearance/onlytwo_theme.dart';
 import '../appearance/retro_icon.dart';
@@ -89,7 +92,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
             for (final mood in CoupleMood.values)
               ListTile(
                 leading: Icon(_moodIcon(mood)),
-                title: Text(mood.label),
+                title: Text(tr(context, mood.label)),
                 selected: mood == current,
                 onTap: () => Navigator.pop(context, mood),
               ),
@@ -104,7 +107,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('No se pudo guardar el estado.')),
+          const SnackBar(content: CopyText('No se pudo guardar el estado.')),
         );
       }
     }
@@ -155,9 +158,12 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('No se pudo cargar el inicio de pareja.'),
+          const CopyText('No se pudo cargar el inicio de pareja.'),
           const SizedBox(height: 8),
-          OutlinedButton(onPressed: _refresh, child: const Text('Reintentar')),
+          OutlinedButton(
+            onPressed: _refresh,
+            child: const CopyText('Reintentar'),
+          ),
         ],
       );
     }
@@ -179,9 +185,15 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
           padding: const EdgeInsets.fromLTRB(20, 28, 20, 24),
           child: Column(
             children: [
-              const _CoupleEmblem(),
+              _CoupleEmblem(
+                local: summary.localProfile.photo,
+                peer: summary.activity
+                    .sharedProfile(incoming: true)
+                    ?.profile
+                    .photo,
+              ),
               const SizedBox(height: 16),
-              Text(
+              CopyText(
                 'Nuestro espacio',
                 textAlign: TextAlign.center,
                 style: theme.textTheme.headlineMedium?.copyWith(
@@ -193,7 +205,11 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
               const SizedBox(height: 8),
               if (active && linkedAt != null && days != null) ...[
                 Text(
-                  days == 1 ? '1 día de vínculo' : '$days días de vínculo',
+                  tr(
+                    context,
+                    days == 1 ? '1 día de vínculo' : '{n} días de vínculo',
+                    {'n': days},
+                  ),
                   textAlign: TextAlign.center,
                   style: theme.textTheme.headlineSmall?.copyWith(
                     color: theme.colorScheme.primary,
@@ -202,12 +218,15 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  'Desde el ${_spanishDate(linkedAt)}',
+                  tr(context, 'Desde el {fecha}', {
+                    'fecha': MaterialLocalizations.of(context)
+                        .formatFullDate(linkedAt.toLocal()),
+                  }),
                   textAlign: TextAlign.center,
                   style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
                 ),
               ] else ...[
-                Text(
+                CopyText(
                   active
                       ? 'Vínculo activo'
                       : pairing
@@ -218,7 +237,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                 ),
                 if (active) ...[
                   const SizedBox(height: 4),
-                  Text(
+                  CopyText(
                     'Fecha de vinculación no disponible.',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: theme.colorScheme.onSurfaceVariant),
@@ -227,7 +246,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                   const SizedBox(height: 16),
                   FilledButton(
                     onPressed: widget.onCouple,
-                    child: Text(
+                    child: CopyText(
                       pairing
                           ? 'Continuar vinculación'
                           : 'Vincular dispositivos',
@@ -370,17 +389,22 @@ class _MoodCard extends StatelessWidget {
   final CoupleActivity activity;
   final VoidCallback onEdit;
 
-  Widget _status(String person, CoupleMood mood) => Row(
+  Widget _status(BuildContext context, String person, CoupleMood mood) => Row(
     children: [
       Icon(_moodIcon(mood), size: 18),
       const SizedBox(width: 8),
       Expanded(
         child: Text(
-          '$person · ${mood == CoupleMood.none ? 'Sin compartir' : mood.label}',
+          '$person · ${tr(context, mood == CoupleMood.none ? 'Sin compartir' : mood.label)}',
         ),
       ),
     ],
   );
+
+  String _partnerName(BuildContext context) {
+    final name = activity.sharedProfile(incoming: true)?.profile.name;
+    return name == null || name.isEmpty ? tr(context, 'Mi pareja') : name;
+  }
 
   @override
   Widget build(BuildContext context) => Card(
@@ -390,21 +414,24 @@ class _MoodCard extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text('Cómo estamos', style: Theme.of(context).textTheme.titleMedium),
+          CopyText(
+            'Cómo estamos',
+            style: Theme.of(context).textTheme.titleMedium,
+          ),
           const SizedBox(height: 8),
-          _status('Mi estado', activity.ownMood),
+          _status(context, tr(context, 'Mi estado'), activity.ownMood),
           const SizedBox(height: 4),
-          _status('Mi pareja', activity.peerMood),
+          _status(context, _partnerName(context), activity.peerMood),
           if (activity.ownMoodPending) ...[
             const SizedBox(height: 8),
-            const Text('Pendiente de sincronizar desde el chat.'),
+            const CopyText('Pendiente de sincronizar desde el chat.'),
           ],
           const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerLeft,
             child: OutlinedButton(
               onPressed: onEdit,
-              child: const Text('Editar mi estado'),
+              child: const CopyText('Editar mi estado'),
             ),
           ),
         ],
@@ -455,7 +482,7 @@ class _Shortcut extends StatelessWidget {
             ),
             const SizedBox(height: 8),
             Text(
-              title,
+              tr(context, title),
               style: theme.textTheme.titleSmall?.copyWith(
                 fontFamily: retro ? pixelFont : null,
                 fontSize: retro ? 10 : null,
@@ -465,7 +492,7 @@ class _Shortcut extends StatelessWidget {
             ),
             const SizedBox(height: 3),
             Text(
-              detail,
+              tr(context, detail),
               style: theme.textTheme.bodySmall?.copyWith(
                 color: colors.onSurfaceVariant,
               ),
@@ -487,7 +514,9 @@ const _classicCoupleGradient = LinearGradient(
 );
 
 class _CoupleEmblem extends StatelessWidget {
-  const _CoupleEmblem();
+  const _CoupleEmblem({this.local, this.peer});
+  final Uint8List? local;
+  final Uint8List? peer;
 
   @override
   Widget build(BuildContext context) => ExcludeSemantics(
@@ -495,32 +524,38 @@ class _CoupleEmblem extends StatelessWidget {
       width: 118,
       height: 72,
       child: Stack(
-        children: const [
+        children: [
           Positioned(
             left: 7,
             child: CircleAvatar(
               radius: 29,
-              backgroundColor: Color(0xFFDEA4B9),
-              child: Icon(
-                Icons.person_rounded,
-                color: Color(0xFFFFF7F9),
-                size: 35,
-              ),
+              backgroundColor: const Color(0xFFDEA4B9),
+              backgroundImage: local == null ? null : MemoryImage(local!),
+              child: local != null
+                  ? null
+                  : const Icon(
+                      Icons.person_rounded,
+                      color: Color(0xFFFFF7F9),
+                      size: 35,
+                    ),
             ),
           ),
           Positioned(
             right: 7,
             child: CircleAvatar(
               radius: 29,
-              backgroundColor: Color(0xFFC9B0CB),
-              child: Icon(
-                Icons.person_rounded,
-                color: Color(0xFFFFF7F9),
-                size: 35,
-              ),
+              backgroundColor: const Color(0xFFC9B0CB),
+              backgroundImage: peer == null ? null : MemoryImage(peer!),
+              child: peer != null
+                  ? null
+                  : const Icon(
+                      Icons.person_rounded,
+                      color: Color(0xFFFFF7F9),
+                      size: 35,
+                    ),
             ),
           ),
-          Positioned(
+          const Positioned(
             bottom: 0,
             left: 44,
             child: Icon(
@@ -543,23 +578,4 @@ int _daysSince(DateTime linkedAt, DateTime now) {
 
   final days = day(now).difference(day(linkedAt)).inDays;
   return days < 0 ? 0 : days;
-}
-
-String _spanishDate(DateTime date) {
-  const months = [
-    'enero',
-    'febrero',
-    'marzo',
-    'abril',
-    'mayo',
-    'junio',
-    'julio',
-    'agosto',
-    'septiembre',
-    'octubre',
-    'noviembre',
-    'diciembre',
-  ];
-  final local = date.toLocal();
-  return '${local.day} de ${months[local.month - 1]} de ${local.year}';
 }

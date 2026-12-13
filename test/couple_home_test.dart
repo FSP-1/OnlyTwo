@@ -106,6 +106,9 @@ void main() {
       var chatOpened = false;
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('es', 'ES'),
+          supportedLocales: const [Locale('es', 'ES')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: CoupleHomeScreen(
             identity: identity,
             repository: repository('pairing.home', identity),
@@ -119,7 +122,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('1 día de vínculo'), findsOneWidget);
-      expect(find.text('Desde el 8 de diciembre de 2026'), findsOneWidget);
+      expect(find.textContaining('8 de diciembre de 2026'), findsOneWidget);
       expect(find.text('1 mensaje pendiente'), findsOneWidget);
       expect(find.text('Contenido privado'), findsNothing);
       await tester.tap(find.text('Chat privado'));

@@ -108,6 +108,9 @@ void main() {
       await tester.runAsync(() => pair(peer('a'), peer('b')));
       await tester.pumpWidget(
         MaterialApp(
+          locale: const Locale('es', 'ES'),
+          supportedLocales: const [Locale('es', 'ES')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: SharedCalendarScreen(
             repository: peer('a'),
             clock: () => DateTime(2026, 12, 15, 12),
@@ -115,7 +118,12 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Diciembre 2026'), findsOneWidget);
+      expect(
+        find.textContaining(
+          RegExp(r'^diciembre( de)? 2026$', caseSensitive: false),
+        ),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Añadir cita'));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField), 'Cena');
@@ -123,7 +131,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Cena'), findsOneWidget);
       expect(
-        find.bySemanticsLabel('15 de diciembre de 2026, con citas'),
+        find.bySemanticsLabel(RegExp('15 de diciembre de 2026, con citas')),
         findsOneWidget,
       );
       expect(find.text('1 cambio pendiente de sincronizar'), findsOneWidget);
