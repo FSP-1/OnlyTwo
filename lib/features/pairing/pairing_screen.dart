@@ -1,6 +1,8 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/security/sensitive_clipboard.dart';
+
 import '../archive/archived_relationships_screen.dart';
 import 'pairing_repository.dart';
 
@@ -63,7 +65,7 @@ class _PairingScreenState extends State<PairingScreen> {
   Future<void> _copy(String code) async {
     final String message;
     try {
-      await Clipboard.setData(ClipboardData(text: code));
+      await SensitiveClipboard.copy(code);
       message = 'Código copiado.';
     } on PlatformException {
       if (!mounted) return;

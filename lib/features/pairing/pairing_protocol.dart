@@ -24,8 +24,11 @@ class PairingPacket {
   const PairingPacket._(this.token, this.body, this.signature);
 
   factory PairingPacket.parse(String input) {
-    final token = input.trim();
     try {
+      if (input.length > maxPairingCodeLength * 2) {
+        throw const FormatException();
+      }
+      final token = input.trim();
       if (token.length > maxPairingCodeLength) throw const FormatException();
       final decoded = jsonDecode(utf8.decode(base64Url.decode(token)));
       if (decoded case [List<Object?> body, String signature]) {

@@ -1,24 +1,63 @@
 package com.fsp.onlytwo
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.os.Build
+import android.os.Bundle
+import android.os.PersistableBundle
+import android.view.WindowManager
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.MethodChannel
 
 class MainActivity : FlutterActivity() {
+    private val isDebuggable: Boolean
+        get() = (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+    private var sensitiveClipboard: MethodChannel? = null
     private var backupDocuments: LocalBackupDocuments? = null
     private var albumPhotoPicker: AlbumPhotoPicker? = null
     private var smsBridge: SmsBridge? = null
     private var bluetoothBridge: BluetoothBridge? = null
     private var wifiDirectBridge: WifiDirectBridge? = null
 
+    override fun onCreate(savedInstanceState: Bundle?) {
+        if (!isDebuggable) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        super.onCreate(savedInstanceState)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        sensitiveClipboard = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger, "onlytwo/sensitive_clipboard"
+        ).apply {
+            setMethodCallHandler { call, result ->
+                val text = call.arguments as? String
+                when {
+                    call.method != "copy" -> result.notImplemented()
+                    text.isNullOrEmpty() -> result.error("clipboard", "El código está vacío.", null)
+                    else -> try {
+                        val clip = ClipData.newPlainText("OnlyTwo", text)
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            clip.description.extras = PersistableBundle().apply {
+                                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                            }
+                        }
+                        getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+                        result.success(null)
+                    } catch (_: Exception) {
+                        result.error("clipboard", "No se pudo copiar el código.", null)
+                    }
+                }
+            }
+        }
         backupDocuments = LocalBackupDocuments(this, flutterEngine.dartExecutor.binaryMessenger)
         albumPhotoPicker = AlbumPhotoPicker(this, flutterEngine.dartExecutor.binaryMessenger)
         bluetoothBridge = BluetoothBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         wifiDirectBridge = WifiDirectBridge(this, flutterEngine.dartExecutor.binaryMessenger)
-        if ((applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
+        if (isDebuggable) {
             smsBridge = SmsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         }
     }
@@ -41,6 +80,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        sensitiveClipboard?.setMethodCallHandler(null)
+        sensitiveClipboard = null
         backupDocuments?.close()
         backupDocuments = null
         albumPhotoPicker?.close()

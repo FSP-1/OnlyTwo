@@ -87,6 +87,10 @@ class EncryptedTransportFrame {
     if (!_alphabet.hasMatch(encoded)) return null;
     try {
       final bytes = base64Url.decode(base64Url.normalize(encoded));
+      final plaintextLength = bytes.length - _headerBytes - _tagBytes;
+      if (plaintextLength <= 0 || plaintextLength > transport.maxPlaintextBytes) {
+        return null;
+      }
       final frame = EncryptedTransportFrame._(bytes, transport);
       if (frame.sequence == 0 || frame._encode() != encoded) return null;
       return frame;

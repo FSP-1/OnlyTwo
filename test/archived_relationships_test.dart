@@ -92,14 +92,20 @@ void main() {
       String? copied;
       final messenger =
           TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
-        if (call.method == 'Clipboard.setData') {
-          copied = (call.arguments as Map)['text'] as String;
-        }
-        return null;
-      });
+      messenger.setMockMethodCallHandler(
+        const MethodChannel('onlytwo/sensitive_clipboard'),
+        (call) async {
+          if (call.method == 'copy') {
+            copied = call.arguments as String;
+          }
+          return null;
+        },
+      );
       addTearDown(
-        () => messenger.setMockMethodCallHandler(SystemChannels.platform, null),
+        () => messenger.setMockMethodCallHandler(
+          const MethodChannel('onlytwo/sensitive_clipboard'),
+          null,
+        ),
       );
 
       await tester.pumpWidget(

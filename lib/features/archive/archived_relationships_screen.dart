@@ -1,5 +1,6 @@
-import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+
+import '../../core/security/sensitive_clipboard.dart';
 
 import '../album/shared_album_screen.dart';
 import '../chat/chat_history.dart';
@@ -82,7 +83,7 @@ class _ArchivedRelationshipScreen extends StatelessWidget {
     try {
       final code = await revocationNotice(archive.relationshipId);
       if (!context.mounted) return;
-      await Clipboard.setData(ClipboardData(text: code));
+      await SensitiveClipboard.copy(code);
       message = 'Aviso de desvinculación copiado.';
     } catch (_) {
       message = 'No se pudo copiar el aviso de desvinculación.';
