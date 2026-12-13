@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import 'local_backup.dart';
 
@@ -125,7 +126,10 @@ class _LocalBackupScreenState extends State<LocalBackupScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Datos y copias')),
+    appBar: AppBar(
+      title: const Text('Datos y copias'),
+      actions: const [HelpButton(HelpTopic.backup)],
+    ),
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [

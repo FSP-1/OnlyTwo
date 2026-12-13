@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../bluetooth/bluetooth_screen.dart';
 import '../couple/couple_activity.dart';
 import '../encrypted_sms/encrypted_sms_screen.dart';
+import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../wifi_direct/wifi_direct_screen.dart';
 import 'chat_history.dart';
@@ -110,7 +111,10 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Chat privado')),
+    appBar: AppBar(
+      title: const Text('Chat privado'),
+      actions: const [HelpButton(HelpTopic.chat)],
+    ),
     body: SafeArea(
       child: FutureBuilder(
         future: _chat,

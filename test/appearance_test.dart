@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:onlytwo/features/appearance/appearance_screen.dart';
 import 'package:onlytwo/features/appearance/appearance_settings.dart';
 import 'package:onlytwo/features/appearance/onlytwo_theme.dart';
+import 'package:onlytwo/features/identity/local_identity_repository.dart';
 import 'package:onlytwo/main.dart';
 
 void main() {
@@ -65,6 +66,7 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
 
+    await tester.runAsync(() => LocalIdentityRepository().load());
     await tester.pumpWidget(const OnlyTwoApp());
     await tester.pumpAndSettle();
     expect(find.byType(Image), findsNothing);

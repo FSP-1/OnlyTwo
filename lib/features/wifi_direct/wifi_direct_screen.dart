@@ -7,6 +7,7 @@ import '../chat/chat_history.dart';
 import '../chat/chat_message.dart';
 import '../chat/private_chat_controller.dart';
 import '../chat/transport_session.dart';
+import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 
 class WifiDirectScreen extends StatefulWidget {
@@ -77,6 +78,7 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      actions: const [HelpButton(HelpTopic.chat)],
       title: Text(widget.privateChat ? 'Chat · Wi-Fi Direct' : 'Wi-Fi Direct'),
     ),
     body: SafeArea(

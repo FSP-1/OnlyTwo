@@ -5,6 +5,7 @@ import '../appearance/onlytwo_theme.dart';
 import '../appearance/retro_icon.dart';
 import '../couple/couple_activity.dart';
 import '../identity/local_identity_repository.dart';
+import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
 
@@ -112,6 +113,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      actions: const [HelpButton(HelpTopic.home)],
       title: Text(
         'OnlyTwo',
         style: Theme.of(context).textTheme.titleLarge?.copyWith(

@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../core/device/local_photo_picker.dart';
+import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
 import 'album_photo.dart';
@@ -25,7 +27,6 @@ class SharedAlbumScreen extends StatefulWidget {
 
 class _SharedAlbumScreenState extends State<SharedAlbumScreen>
     with RelationshipUpdates<SharedAlbumScreen> {
-  static const _picker = MethodChannel('onlytwo/album_picker');
   late Future<_Album> _album = widget.repository.loadAlbum();
   bool _busy = false;
 
@@ -67,7 +68,7 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
   }
 
   Future<void> _add() => _change(() async {
-    final image = await _picker.invokeMethod<Uint8List>('pick');
+    final image = await LocalPhotoPicker.pick();
     if (image == null || !mounted) return;
     final caption = await showDialog<String>(
       context: context,
@@ -99,7 +100,10 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Recuerdos')),
+    appBar: AppBar(
+      title: const Text('Recuerdos'),
+      actions: const [HelpButton(HelpTopic.album)],
+    ),
     body: FutureBuilder<_Album>(
       future: _album,
       builder: (context, snapshot) {
@@ -175,7 +179,10 @@ class ArchivedAlbumScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Álbum archivado')),
+    appBar: AppBar(
+      title: const Text('Álbum archivado'),
+      actions: const [HelpButton(HelpTopic.album, readOnly: true)],
+    ),
     body: _PhotoGrid(photos: photos),
   );
 }

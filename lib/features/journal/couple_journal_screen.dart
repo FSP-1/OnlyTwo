@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
 import 'journal_entry.dart';
@@ -164,6 +165,9 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      actions: [
+        HelpButton(HelpTopic.journal, readOnly: widget.repository == null),
+      ],
       title: Text(
         widget.repository == null ? 'Diario archivado' : 'Diario de pareja',
       ),

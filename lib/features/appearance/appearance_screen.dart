@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../help/app_help.dart';
 import 'appearance_settings.dart';
 import 'onlytwo_theme.dart';
 
@@ -56,7 +57,10 @@ class _AppearanceScreenState extends State<AppearanceScreen> {
       final current = widget.controller.settings;
       final typography = Theme.of(context).textTheme;
       return Scaffold(
-        appBar: AppBar(title: const Text('Apariencia')),
+        appBar: AppBar(
+          title: const Text('Apariencia'),
+          actions: const [HelpButton(HelpTopic.appearance)],
+        ),
         body: ListView(
           padding: const EdgeInsets.all(20),
           children: [

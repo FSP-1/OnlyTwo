@@ -5,6 +5,7 @@ import '../chat/chat_history.dart';
 import '../chat/chat_message.dart';
 import '../chat/private_chat_controller.dart';
 import '../chat/transport_session.dart';
+import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 
 class EncryptedSmsScreen extends StatefulWidget {
@@ -82,6 +83,7 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      actions: const [HelpButton(HelpTopic.chat)],
       title: Text(widget.privateChat ? 'Chat · SMS cifrado' : 'SMS cifrado'),
     ),
     body: SafeArea(

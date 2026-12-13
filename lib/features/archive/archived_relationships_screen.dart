@@ -6,6 +6,7 @@ import '../album/shared_album_screen.dart';
 import '../chat/chat_history.dart';
 import '../goals/shared_goals_screen.dart';
 import '../journal/couple_journal_screen.dart';
+import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../timeline/relationship_timeline_screen.dart';
 
@@ -39,7 +40,10 @@ class ArchivedRelationshipsScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Relaciones archivadas')),
+    appBar: AppBar(
+      title: const Text('Relaciones archivadas'),
+      actions: const [HelpButton(HelpTopic.archives)],
+    ),
     body: archives.isEmpty
         ? const Center(child: Text('Todavía no hay relaciones archivadas.'))
         : ListView.builder(
@@ -109,7 +113,10 @@ class _ArchivedRelationshipScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Relación archivada')),
+    appBar: AppBar(
+      title: const Text('Relación archivada'),
+      actions: const [HelpButton(HelpTopic.archives)],
+    ),
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
@@ -125,7 +132,10 @@ class _ArchivedRelationshipScreen extends StatelessWidget {
             'Conversación archivada',
             Icons.chat_bubble_outline,
             (_) => Scaffold(
-              appBar: AppBar(title: const Text('Conversación archivada')),
+              appBar: AppBar(
+                title: const Text('Conversación archivada'),
+                actions: const [HelpButton(HelpTopic.archives)],
+              ),
               body: SafeArea(
                 child: Padding(
                   padding: const EdgeInsets.all(16),

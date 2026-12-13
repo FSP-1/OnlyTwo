@@ -1,9 +1,14 @@
 import 'dart:convert';
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
+
+import '../album/album_photo.dart';
+
+enum ProfileSetup { profile, tutorial, ready }
 
 class LocalProfile {
   const LocalProfile({
@@ -11,12 +16,21 @@ class LocalProfile {
     required this.displayName,
     required this.signingPublicKey,
     required this.agreementPublicKey,
+    this.birthday,
+    this.photo,
+    this.setup = ProfileSetup.ready,
   });
 
   final String installationId;
   final String displayName;
   final String signingPublicKey;
   final String agreementPublicKey;
+  final DateTime? birthday;
+  final Uint8List? photo;
+  final ProfileSetup setup;
+
+  static DateTime civilDate(DateTime value) =>
+      DateTime.utc(value.year, value.month, value.day);
 
   static const int maxNameLength = 40;
 
@@ -48,7 +62,11 @@ class LocalIdentityRepository {
   Future<LocalProfile> load() =>
       _loading ??= _readOrCreate().whenComplete(() => _loading = null);
 
-  Future<LocalProfile> _readOrCreate() async {
+  Future<LocalProfile> loadForStartup() =>
+      _loading ??= _readOrCreate(firstRun: true)
+          .whenComplete(() => _loading = null);
+
+  Future<LocalProfile> _readOrCreate({bool firstRun = false}) async {
     final stored = await _storage.read(key: _storageKey);
     if (stored != null) return _IdentityRecord.decode(stored).toProfile();
 
@@ -56,6 +74,7 @@ class LocalIdentityRepository {
     final record = _IdentityRecord(
       installationId: const Uuid().v4(),
       displayName: '',
+      setup: firstRun ? ProfileSetup.profile : ProfileSetup.ready,
       signingSeed: List.generate(32, (_) => random.nextInt(256)),
       agreementSeed: List.generate(32, (_) => random.nextInt(256)),
     );
@@ -64,26 +83,72 @@ class LocalIdentityRepository {
     return profile;
   }
 
-  Future<LocalProfile> saveDisplayName(String input) async {
-    final displayName = input.trim();
-    if (!LocalProfile.isValidName(displayName)) {
+  Future<LocalProfile> saveDisplayName(String input) => _edit((current) {
+    final name = input.trim();
+    if (!LocalProfile.isValidName(name)) {
       throw ArgumentError('Invalid display name');
     }
-
-    await _loading;
-    final stored = await _storage.read(key: _storageKey);
-    if (stored == null) throw StateError('Local identity is missing');
-
-    final current = _IdentityRecord.decode(stored);
-    final updated = _IdentityRecord(
-      installationId: current.installationId,
-      displayName: displayName,
-      signingSeed: current.signingSeed,
-      agreementSeed: current.agreementSeed,
+    return current.withProfile(
+      name,
+      current.birthday,
+      current.photo,
+      current.setup,
     );
-    final profile = await updated.toProfile();
-    await _storage.write(key: _storageKey, value: updated.encode());
-    return profile;
+  });
+
+  Future<LocalProfile> saveProfile(
+    String input, {
+    required DateTime? birthday,
+    required Uint8List? photo,
+  }) => _edit((current) {
+    final name = input.trim();
+    final day = birthday == null ? null : LocalProfile.civilDate(birthday);
+    final onboarding = current.setup == ProfileSetup.profile;
+    final today = LocalProfile.civilDate(DateTime.now());
+    if (!LocalProfile.isValidName(name) ||
+        name.isEmpty ||
+        (onboarding && day == null) ||
+        (day != null && (day.year < 1900 || day.isAfter(today))) ||
+        (photo != null && !AlbumPhoto.supportsImage(photo))) {
+      throw ArgumentError('Invalid profile');
+    }
+    return current.withProfile(
+      name,
+      day,
+      photo,
+      onboarding ? ProfileSetup.tutorial : current.setup,
+    );
+  });
+
+  Future<LocalProfile> finishTutorial() => _edit((current) {
+    if (current.setup == ProfileSetup.profile) {
+      throw StateError('The profile is incomplete');
+    }
+    return current.withProfile(
+      current.displayName,
+      current.birthday,
+      current.photo,
+      ProfileSetup.ready,
+    );
+  });
+
+  Future<void> _writes = Future.value();
+
+  Future<LocalProfile> _edit(_IdentityRecord Function(_IdentityRecord) change) {
+    final operation = _writes.then((_) async {
+      await _loading;
+      final stored = await _storage.read(key: _storageKey);
+      if (stored == null) throw StateError('Local identity is missing');
+      final updated = change(_IdentityRecord.decode(stored));
+      final profile = await updated.toProfile();
+      await _storage.write(key: _storageKey, value: updated.encode());
+      return profile;
+    });
+    _writes = operation.then<void>(
+      (_) {},
+      onError: (Object _, StackTrace _) {},
+    );
+    return operation;
   }
 }
 
@@ -93,6 +158,9 @@ class _IdentityRecord {
     required this.displayName,
     required this.signingSeed,
     required this.agreementSeed,
+    this.birthday,
+    this.photo,
+    this.setup = ProfileSetup.ready,
   });
 
   factory _IdentityRecord.decode(String encoded) {
@@ -113,6 +181,16 @@ class _IdentityRecord {
       displayName: name,
       signingSeed: _decodeSeed(value['signingSeed']),
       agreementSeed: _decodeSeed(value['agreementSeed']),
+      birthday: switch (value['birthday']) {
+        final int ms => DateTime.fromMillisecondsSinceEpoch(ms, isUtc: true),
+        _ => null,
+      },
+      photo: switch (value['photo']) {
+        final String encoded => base64Decode(encoded),
+        _ => null,
+      },
+      setup:
+          ProfileSetup.values.asNameMap()[value['setup']] ?? ProfileSetup.ready,
     );
   }
 
@@ -124,6 +202,24 @@ class _IdentityRecord {
   final String displayName;
   final List<int> signingSeed;
   final List<int> agreementSeed;
+  final DateTime? birthday;
+  final Uint8List? photo;
+  final ProfileSetup setup;
+
+  _IdentityRecord withProfile(
+    String name,
+    DateTime? birthday,
+    Uint8List? photo,
+    ProfileSetup setup,
+  ) => _IdentityRecord(
+    installationId: installationId,
+    displayName: name,
+    signingSeed: signingSeed,
+    agreementSeed: agreementSeed,
+    birthday: birthday,
+    photo: photo,
+    setup: setup,
+  );
 
   static List<int> _decodeSeed(Object? value) {
     if (value is String) {
@@ -139,6 +235,9 @@ class _IdentityRecord {
     'displayName': displayName,
     'signingSeed': base64Encode(signingSeed),
     'agreementSeed': base64Encode(agreementSeed),
+    if (birthday != null) 'birthday': birthday!.millisecondsSinceEpoch,
+    if (photo != null) 'photo': base64Encode(photo!),
+    'setup': setup.name,
   });
 
   Future<LocalProfile> toProfile() async {
@@ -147,6 +246,9 @@ class _IdentityRecord {
     return LocalProfile(
       installationId: installationId,
       displayName: displayName,
+      birthday: birthday,
+      photo: photo,
+      setup: setup,
       signingPublicKey: base64Encode((await signing.extractPublicKey()).bytes),
       agreementPublicKey: base64Encode(
         (await agreement.extractPublicKey()).bytes,

@@ -19,6 +19,7 @@ import 'features/home/couple_home_screen.dart';
 import 'features/identity/local_identity_repository.dart';
 import 'features/identity/local_profile_screen.dart';
 import 'features/journal/couple_journal_screen.dart';
+import 'features/onboarding/first_run_screen.dart';
 import 'features/pairing/pairing_repository.dart';
 import 'features/pairing/pairing_screen.dart';
 import 'features/timeline/relationship_timeline_screen.dart';
@@ -91,6 +92,7 @@ class _OnlyTwoShell extends StatefulWidget {
 class _OnlyTwoShellState extends State<_OnlyTwoShell> {
   final _identity = LocalIdentityRepository();
   late final _pairing = PairingRepository(identity: _identity);
+  late Future<LocalProfile> _startup = _identity.loadForStartup();
 
   _Section _section = _Section.home;
   TransportSession? _transport;
@@ -231,7 +233,49 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
   };
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => FutureBuilder<LocalProfile>(
+    future: _startup,
+    builder: (context, snapshot) {
+      if (snapshot.hasError) {
+        return Scaffold(
+          body: Center(
+            child: OutlinedButton(
+              onPressed: () {
+                setState(() {
+                  _startup = _identity.loadForStartup();
+                });
+              },
+              child: const Text('Volver a cargar el perfil'),
+            ),
+          ),
+        );
+      }
+      final profile = snapshot.data;
+      if (profile == null) {
+        return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      }
+      if (profile.setup != ProfileSetup.ready) {
+        return FirstRunScreen(
+          repository: _identity,
+          profile: profile,
+          onProfileSaved: (profile) {
+            setState(() {
+              _startup = Future.value(profile);
+            });
+          },
+          onFinished: (profile, linkNow) {
+            setState(() {
+              _startup = Future.value(profile);
+              if (linkNow) _section = _Section.couple;
+            });
+          },
+        );
+      }
+      return _buildShell(context);
+    },
+  );
+
+  Widget _buildShell(BuildContext context) {
     final session = _transport;
     final showTransport = session != null && _section == _Section.chat;
     return Scaffold(

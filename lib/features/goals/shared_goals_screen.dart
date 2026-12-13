@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
 import 'shared_goal.dart';
@@ -186,6 +187,9 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      actions: [
+        HelpButton(HelpTopic.goals, readOnly: widget.repository == null),
+      ],
       title: Text(
         widget.repository == null ? 'Metas archivadas' : 'Metas compartidas',
       ),

@@ -7,11 +7,13 @@ import '../backup/local_backup_screen.dart';
 import '../bluetooth/bluetooth_screen.dart';
 import '../chat/private_chat_screen.dart';
 import '../encrypted_sms/encrypted_sms_screen.dart';
+import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/pairing_screen.dart';
 import '../sms_probe/sms_probe_screen.dart';
 import '../wifi_direct/wifi_direct_screen.dart';
 import 'local_identity_repository.dart';
+import 'profile_editor.dart';
 
 class LocalProfileScreen extends StatefulWidget {
   const LocalProfileScreen({
@@ -32,8 +34,6 @@ class LocalProfileScreen extends StatefulWidget {
 class _LocalProfileScreenState extends State<LocalProfileScreen> {
   late final _model = _LocalProfileViewModel(widget.identity);
   PairingRepository get _pairing => widget.pairing;
-  final _name = TextEditingController();
-  final _form = GlobalKey<FormState>();
 
   @override
   void initState() {
@@ -41,21 +41,10 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
     _load();
   }
 
-  Future<void> _load() async {
-    await _model.load();
-    if (mounted) _name.text = _model.profile?.displayName ?? '';
-  }
-
-  Future<void> _save() async {
-    if (!_form.currentState!.validate()) return;
-    if (await _model.save(_name.text) && mounted) {
-      _name.text = _model.profile!.displayName;
-    }
-  }
+  Future<bool> _load() => _model.load();
 
   @override
   void dispose() {
-    _name.dispose();
     _model.dispose();
     super.dispose();
   }
@@ -65,6 +54,7 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
     appBar: AppBar(
       title: const Text('Mi perfil'),
       actions: [
+        const HelpButton(HelpTopic.settings),
         IconButton(
           tooltip: 'Wi-Fi Direct',
           icon: const Icon(Icons.wifi),
@@ -122,32 +112,7 @@ class _LocalProfileScreenState extends State<LocalProfileScreen> {
                   ),
                 ],
               ] else ...[
-                Form(
-                  key: _form,
-                  child: TextFormField(
-                    controller: _name,
-                    enabled: !_model.busy,
-                    decoration: const InputDecoration(
-                      labelText: 'Nombre del perfil',
-                    ),
-                    textCapitalization: TextCapitalization.words,
-                    textInputAction: TextInputAction.done,
-                    onFieldSubmitted: _model.busy ? null : (_) => _save(),
-                    validator: (value) =>
-                        LocalProfile.isValidName((value ?? '').trim())
-                        ? null
-                        : 'Usa hasta 40 caracteres en una sola línea.',
-                  ),
-                ),
-                const SizedBox(height: 8),
-                FilledButton(
-                  onPressed: _model.busy ? null : _save,
-                  child: const Text('Guardar perfil'),
-                ),
-                if (_model.status != null) ...[
-                  const SizedBox(height: 8),
-                  Semantics(liveRegion: true, child: Text(_model.status!)),
-                ],
+                ProfileEditor(repository: widget.identity, profile: profile),
                 const SizedBox(height: 16),
                 if (widget.appearance case final appearance?)
                   ListTile(
@@ -217,15 +182,8 @@ class _LocalProfileViewModel extends ChangeNotifier {
   Future<bool> load() =>
       _run(_repository.load, error: 'No se pudo abrir la identidad local.');
 
-  Future<bool> save(String name) => _run(
-    () => _repository.saveDisplayName(name),
-    success: 'Perfil guardado.',
-    error: 'No se pudo guardar el perfil.',
-  );
-
   Future<bool> _run(
     Future<LocalProfile> Function() action, {
-    String? success,
     required String error,
   }) async {
     if (busy) return false;
@@ -234,7 +192,6 @@ class _LocalProfileViewModel extends ChangeNotifier {
     notifyListeners();
     try {
       profile = await action();
-      status = success;
       return true;
     } catch (_) {
       status = error;

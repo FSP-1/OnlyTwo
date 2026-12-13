@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
 import 'relationship_milestone.dart';
@@ -51,6 +52,9 @@ class _RelationshipTimelineScreenState extends State<RelationshipTimelineScreen>
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
+      actions: [
+        HelpButton(HelpTopic.timeline, readOnly: widget.repository == null),
+      ],
       title: Text(
         widget.repository == null
             ? 'Línea del tiempo archivada'

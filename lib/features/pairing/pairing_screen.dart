@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/security/sensitive_clipboard.dart';
 
 import '../archive/archived_relationships_screen.dart';
+import '../help/app_help.dart';
 import 'pairing_repository.dart';
 
 class PairingScreen extends StatefulWidget {
@@ -81,7 +82,10 @@ class _PairingScreenState extends State<PairingScreen> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Vincular dispositivos')),
+    appBar: AppBar(
+      title: const Text('Vincular dispositivos'),
+      actions: const [HelpButton(HelpTopic.pairing)],
+    ),
     body: SafeArea(
       child: ListenableBuilder(
         listenable: _model,
