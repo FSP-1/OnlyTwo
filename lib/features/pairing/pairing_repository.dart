@@ -902,45 +902,78 @@ class PairingRepository {
     );
   });
 
-  Future<void> setMood(CoupleMood mood) => _setCoupleEvent(mood.index);
+  Future<void> setMood(CoupleMood mood, {String note = ''}) => _setCoupleEvent(
+    mood.index,
+    note: mood == CoupleMood.none ? '' : note.trim(),
+  );
+
+  Future<void> sendGesture(CoupleGesture gesture) => _serial(() async {
+    final state = await _current();
+    if (state.session?.active != true) {
+      throw const TransportException(
+        'Vincula los móviles para compartir un cambio.',
+      );
+    }
+    final event = CoupleEvent(
+      id: const Uuid().v4(),
+      revision: 1,
+      value: gesture.index,
+      gestureAt: _now ~/ 1000,
+    );
+    await _write(
+      state.withActivity(
+        state.activity.set(event, incoming: false, pending: true),
+      ),
+      wakeSync: true,
+    );
+  });
 
   Future<void> setChatReaction(String id, CoupleReaction reaction) =>
       _setCoupleEvent(reaction.index, target: id);
 
-  Future<void> _setCoupleEvent(int value, {String? target}) =>
-      _serial(() async {
-        final state = await _current();
-        if (state.session?.active != true) {
-          throw const TransportException(
-            'Vincula los móviles para compartir un cambio.',
-          );
-        }
-        if (target != null &&
-            !state.messages.any(
-              (message) => message.id == target && message.incoming,
-            )) {
-          throw const TransportException(
-            'Puedes reaccionar a mensajes recibidos en este vínculo.',
-          );
-        }
-        final previous = state.activity.own[target ?? '']?.event;
-        if ((previous?.value ?? 0) == value) return;
-        if (previous?.revision == 0xffffffff) {
-          throw const TransportException('Este cambio agotó su contador.');
-        }
-        final event = CoupleEvent(
-          id: const Uuid().v4(),
-          revision: (previous?.revision ?? 0) + 1,
-          value: value,
-          target: target,
-        );
-        await _write(
-          state.withActivity(
-            state.activity.set(event, incoming: false, pending: true),
-          ),
-          wakeSync: true,
-        );
-      });
+  Future<void> _setCoupleEvent(
+    int value, {
+    String? target,
+    String note = '',
+  }) => _serial(() async {
+    final state = await _current();
+    if (state.session?.active != true) {
+      throw const TransportException(
+        'Vincula los móviles para compartir un cambio.',
+      );
+    }
+    if (target != null &&
+        !state.messages.any(
+          (message) => message.id == target && message.incoming,
+        )) {
+      throw const TransportException(
+        'Puedes reaccionar a mensajes recibidos en este vínculo.',
+      );
+    }
+    final previous = state.activity.own[target ?? '']?.event;
+    if (utf8.encode(note).length > maxMoodNoteBytes) {
+      throw const TransportException('La nota del estado es demasiado larga.');
+    }
+    if ((previous?.value ?? 0) == value && (previous?.moodNote ?? '') == note) {
+      return;
+    }
+    if (previous?.revision == 0xffffffff) {
+      throw const TransportException('Este cambio agotó su contador.');
+    }
+    final event = CoupleEvent(
+      id: const Uuid().v4(),
+      revision: (previous?.revision ?? 0) + 1,
+      value: value,
+      target: target,
+      moodNote: note,
+    );
+    await _write(
+      state.withActivity(
+        state.activity.set(event, incoming: false, pending: true),
+      ),
+      wakeSync: true,
+    );
+  });
 
   Future<String?> prepareCoupleRetry(
     ChatTransport transport,

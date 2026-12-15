@@ -17,9 +17,27 @@ enum CoupleMood {
   calm('Con calma'),
   talk('Con ganas de hablar'),
   hardDay('Día difícil'),
-  space('Necesito espacio');
+  space('Necesito espacio'),
+  inLove('Enamorado'),
+  tired('Cansado'),
+  sad('Triste'),
+  worried('Preocupado'),
+  angry('Enfadado'),
+  missYou('Te extraño');
 
   const CoupleMood(this.label);
+  final String label;
+}
+
+const maxMoodNoteBytes = 46;
+
+enum CoupleGesture {
+  heart('Un corazón'),
+  hug('Un abrazo'),
+  kiss('Un beso'),
+  thinking('Pienso en ti');
+
+  const CoupleGesture(this.label);
   final String label;
 }
 
@@ -40,6 +58,8 @@ class CoupleEvent {
     required this.revision,
     required this.value,
     this.target,
+    this.moodNote = '',
+    this.gestureAt,
   }) : isCalendar = false,
        details = null,
        isAlbum = false,
@@ -56,7 +76,9 @@ class CoupleEvent {
     required this.revision,
     required String this.target,
     this.details,
-  }) : isCalendar = true,
+  }) : moodNote = '',
+       gestureAt = null,
+       isCalendar = true,
        value = details == null ? 0 : 1,
        isAlbum = false,
        albumPart = null,
@@ -73,7 +95,9 @@ class CoupleEvent {
     this.albumPart,
     this.isProfile = false,
     this.revision = 1,
-  }) : isCalendar = false,
+  }) : moodNote = '',
+       gestureAt = null,
+       isCalendar = false,
        details = null,
        isAlbum = true,
        value = albumPart?.index ?? 0,
@@ -88,7 +112,9 @@ class CoupleEvent {
     required this.revision,
     required String this.target,
     this.journalNote,
-  }) : isCalendar = false,
+  }) : moodNote = '',
+       gestureAt = null,
+       isCalendar = false,
        details = null,
        isAlbum = false,
        albumPart = null,
@@ -104,7 +130,9 @@ class CoupleEvent {
     required this.revision,
     required String this.target,
     this.goalDetails,
-  }) : isCalendar = false,
+  }) : moodNote = '',
+       gestureAt = null,
+       isCalendar = false,
        details = null,
        isAlbum = false,
        albumPart = null,
@@ -120,7 +148,9 @@ class CoupleEvent {
     required this.revision,
     required String this.target,
     required AlbumCollectionChange change,
-  }) : albumChange = change,
+  }) : moodNote = '',
+       gestureAt = null,
+       albumChange = change,
        value = 0,
        isCalendar = false,
        details = null,
@@ -144,6 +174,8 @@ class CoupleEvent {
   static const _plannedGoalType = 9;
   static const _detailedJournalType = 10;
   static const _collectionType = 11;
+  static const _moodNoteType = 12;
+  static const _gestureType = 13;
   static const _headerLength = 23;
   static const _uuidLength = 16;
 
@@ -164,6 +196,11 @@ class CoupleEvent {
   final bool isGoal;
   final GoalDetails? goalDetails;
   final AlbumCollectionChange? albumChange;
+  final String moodNote;
+  final int? gestureAt;
+
+  CoupleGesture? get gesture =>
+      gestureAt == null ? null : CoupleGesture.values[value];
 
   bool get isSharedAlbum => (isAlbum && !isProfile) || albumChange != null;
 
@@ -183,6 +220,7 @@ class CoupleEvent {
       'collection:$id:${photoId ?? ''}';
 
   String get scope {
+    if (gestureAt != null) return 'gesture:$id';
     if (albumChange case final change?) {
       return collectionScope(target!, change.photoId);
     }
@@ -220,6 +258,34 @@ class CoupleEvent {
           id: Uuid.unparse(bytes),
           revision: revision,
           value: value,
+        );
+      case _moodNoteType
+          when value > 0 &&
+              value < CoupleMood.values.length &&
+              bytes.length > _headerLength &&
+              bytes.length <= _headerLength + maxMoodNoteBytes:
+        try {
+          final note = utf8.decode(bytes.sublist(_headerLength)).trim();
+          if (note.isEmpty) return null;
+          return CoupleEvent(
+            id: Uuid.unparse(bytes),
+            revision: revision,
+            value: value,
+            moodNote: note,
+          );
+        } on FormatException {
+          return null;
+        }
+      case _gestureType
+          when revision == 1 &&
+              value < CoupleGesture.values.length &&
+              bytes.length == _headerLength + 4:
+        return CoupleEvent(
+          id: Uuid.unparse(bytes),
+          revision: revision,
+          value: value,
+          gestureAt: ByteData.sublistView(Uint8List.fromList(bytes))
+              .getUint32(_headerLength),
         );
       case _reactionType
           when bytes.length == _headerLength + _uuidLength &&
@@ -372,6 +438,8 @@ class CoupleEvent {
     final note = journalNote;
     final goal = goalDetails;
     final collection = albumChange;
+    final emotionalNote = utf8.encode(moodNote);
+    final gestureSeconds = gestureAt;
     final collectionBytes = switch ((collection?.name, collection?.photoId)) {
       (final String title, _) => utf8.encode(title),
       (_, final String id) => Uuid.parse(id),
@@ -389,11 +457,17 @@ class CoupleEvent {
           (part == null ? 0 : 1 + part.bytes.length) +
           (note == null ? 0 : 4 + journalPayload.length) +
           goalPayload.length +
-          collectionBytes.length,
+          collectionBytes.length +
+          emotionalNote.length +
+          (gestureSeconds == null ? 0 : 4),
     );
     bytes.setRange(0, _uuidLength, Uuid.parse(id));
     bytes[16] = _marker;
-    bytes[17] = collection != null
+    bytes[17] = gestureSeconds != null
+        ? _gestureType
+        : emotionalNote.isNotEmpty
+        ? _moodNoteType
+        : collection != null
         ? _collectionType
         : isGoal
         ? (goal?.hasPlanning == true ? _plannedGoalType : _goalType)
@@ -419,6 +493,10 @@ class CoupleEvent {
     if (calendar != null) {
       numbers.setUint32(dataOffset, calendar.packedDay);
       bytes.setRange(dataOffset + 4, bytes.length, title);
+    }
+    if (gestureSeconds != null) numbers.setUint32(dataOffset, gestureSeconds);
+    if (emotionalNote.isNotEmpty) {
+      bytes.setRange(dataOffset, bytes.length, emotionalNote);
     }
     if (collectionBytes.isNotEmpty) {
       bytes.setRange(dataOffset, bytes.length, collectionBytes);
@@ -473,6 +551,22 @@ class CoupleActivity {
 
   CoupleMood get ownMood => own['']?.event.mood ?? CoupleMood.none;
   CoupleMood get peerMood => peer['']?.event.mood ?? CoupleMood.none;
+  String get ownMoodNote => own['']?.event.moodNote ?? '';
+  String get peerMoodNote => peer['']?.event.moodNote ?? '';
+  bool get ownGesturePending =>
+      own.values.any((entry) => entry.pending && entry.event.gestureAt != null);
+
+  CoupleGesture? get latestPeerGesture {
+    CoupleEvent? latest;
+    for (final entry in peer.values) {
+      final gesture = entry.event;
+      final sent = gesture.gestureAt;
+      if (sent == null) continue;
+      if (latest == null || sent >= latest.gestureAt!) latest = gesture;
+    }
+    return latest?.gesture;
+  }
+
   bool get ownMoodPending => own['']?.pending ?? false;
   bool get isEmpty => own.isEmpty && peer.isEmpty;
 

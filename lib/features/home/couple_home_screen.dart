@@ -7,6 +7,7 @@ import '../appearance/appearance_settings.dart';
 import '../appearance/onlytwo_theme.dart';
 import '../appearance/retro_icon.dart';
 import '../couple/couple_activity.dart';
+import '../couple/emotional_connection_sheet.dart';
 import '../identity/local_identity_repository.dart';
 import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
@@ -81,33 +82,34 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
     if (state == AppLifecycleState.resumed && mounted) _refresh();
   }
 
-  Future<void> _chooseMood(CoupleMood current) async {
-    final choice = await showModalBottomSheet<CoupleMood>(
+  Future<void> _chooseMood(CoupleActivity activity) async {
+    final choice = await showModalBottomSheet<EmotionalChoice>(
       context: context,
       showDragHandle: true,
-      builder: (context) => SafeArea(
-        child: ListView(
-          shrinkWrap: true,
-          children: [
-            for (final mood in CoupleMood.values)
-              ListTile(
-                leading: Icon(_moodIcon(mood)),
-                title: Text(tr(context, mood.label)),
-                selected: mood == current,
-                onTap: () => Navigator.pop(context, mood),
-              ),
-          ],
-        ),
+      isScrollControlled: true,
+      builder: (context) => EmotionalConnectionSheet(
+        mood: activity.ownMood,
+        note: activity.ownMoodNote,
       ),
     );
-    if (!mounted || choice == null || choice == current) return;
+    if (!mounted || choice == null) return;
     try {
-      await widget.repository.setMood(choice);
+      final gesture = choice.gesture;
+      if (gesture == null) {
+        await widget.repository.setMood(choice.mood, note: choice.note);
+      } else {
+        await widget.repository.sendGesture(gesture);
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: CopyText('Gesto pendiente de compartir.')),
+          );
+        }
+      }
       if (mounted) await _refresh();
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: CopyText('No se pudo guardar el estado.')),
+          const SnackBar(content: CopyText('No se pudo guardar el cambio.')),
         );
       }
     }
@@ -261,7 +263,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
           const SizedBox(height: 16),
           _MoodCard(
             activity: summary.activity,
-            onEdit: () => _chooseMood(summary.activity.ownMood),
+            onEdit: () => _chooseMood(summary.activity),
           ),
         ],
         if (active || summary.archivedRelationships > 0) ...[
@@ -374,28 +376,31 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
   }
 }
 
-IconData _moodIcon(CoupleMood mood) => switch (mood) {
-  CoupleMood.none => Icons.do_not_disturb_on_outlined,
-  CoupleMood.happy => Icons.sentiment_satisfied_alt_outlined,
-  CoupleMood.calm => Icons.spa_outlined,
-  CoupleMood.talk => Icons.chat_bubble_outline,
-  CoupleMood.hardDay => Icons.favorite_border,
-  CoupleMood.space => Icons.dark_mode_outlined,
-};
-
 class _MoodCard extends StatelessWidget {
   const _MoodCard({required this.activity, required this.onEdit});
 
   final CoupleActivity activity;
   final VoidCallback onEdit;
 
-  Widget _status(BuildContext context, String person, CoupleMood mood) => Row(
+  Widget _status(
+    BuildContext context,
+    String person,
+    CoupleMood mood,
+    String note,
+  ) => Row(
+    crossAxisAlignment: CrossAxisAlignment.start,
     children: [
-      Icon(_moodIcon(mood), size: 18),
+      Icon(moodIcon(mood), size: 18),
       const SizedBox(width: 8),
       Expanded(
-        child: Text(
-          '$person · ${tr(context, mood == CoupleMood.none ? 'Sin compartir' : mood.label)}',
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '$person · ${tr(context, mood == CoupleMood.none ? 'Sin compartir' : mood.label)}',
+            ),
+            if (note.isNotEmpty) Text(note),
+          ],
         ),
       ),
     ],
@@ -419,10 +424,37 @@ class _MoodCard extends StatelessWidget {
             style: Theme.of(context).textTheme.titleMedium,
           ),
           const SizedBox(height: 8),
-          _status(context, tr(context, 'Mi estado'), activity.ownMood),
+          _status(
+            context,
+            tr(context, 'Mi estado'),
+            activity.ownMood,
+            activity.ownMoodNote,
+          ),
           const SizedBox(height: 4),
-          _status(context, _partnerName(context), activity.peerMood),
-          if (activity.ownMoodPending) ...[
+          _status(
+            context,
+            _partnerName(context),
+            activity.peerMood,
+            activity.peerMoodNote,
+          ),
+          if (activity.latestPeerGesture case final gesture?) ...[
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Icon(gestureIcon(gesture), size: 18),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    tr(context, 'Gesto de {pareja}: {gesto}', {
+                      'pareja': _partnerName(context),
+                      'gesto': tr(context, gesture.label),
+                    }),
+                  ),
+                ),
+              ],
+            ),
+          ],
+          if (activity.ownMoodPending || activity.ownGesturePending) ...[
             const SizedBox(height: 8),
             const CopyText('Pendiente de sincronizar desde el chat.'),
           ],
