@@ -92,8 +92,9 @@ class _AlbumBrowserState extends State<AlbumBrowser> {
                 onPressed: importPhotos == null
                     ? null
                     : () async {
-                        if (await importPhotos(target) && mounted)
+                        if (await importPhotos(target) && mounted) {
                           _endSelection();
+                        }
                       },
                 icon: const Icon(Icons.phone_android),
                 label: const CopyText('Importar del móvil'),

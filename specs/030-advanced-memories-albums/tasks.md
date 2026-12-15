@@ -5,5 +5,6 @@
 - [x] T030-03 Conservar la organización archivada y limpiar las referencias al borrar fotos.
 - [x] T030-04 Verificar la navegación nueva, la persistencia y el borrado.
 - [x] T030-05 Verificar selección múltiple en Fotos e importación al álbum desde Android.
-- [ ] Añadir colecciones compartidas y controles de transferencia.
+- [x] T030-06 Verificar los álbumes compartidos, los cambios de nombre y el borrado concurrente.
+- [ ] Añadir controles de transferencia.
 - [ ] Validar SMS, Bluetooth y Wi-Fi Direct en ambos sentidos con dos Android reales.

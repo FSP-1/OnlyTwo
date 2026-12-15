@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:onlytwo/features/album/shared_album_screen.dart';
 import 'package:onlytwo/features/chat/chat_message.dart';
+import 'package:onlytwo/features/pairing/pairing_repository.dart';
 
 import 'private_chat_test.dart' show pair, peer;
 import 'shared_album_test.dart' show sampleAlbumJpeg;
@@ -11,47 +12,102 @@ import 'shared_album_test.dart' show sampleAlbumJpeg;
 void main() {
   setUp(() => FlutterSecureStorage.setMockInitialValues({}));
 
-  test('organizes received photos locally and cleans up references on remote deletion', () async {
+  test(
+    'synchronizes collections and cleans up references on remote deletion',
+    () async {
+      final a = peer('a');
+      final b = peer('b');
+      await pair(a, b);
+      await a.addAlbumPhoto(sampleAlbumJpeg, 'Viaje');
+      final photo = (await a.loadAlbum()).photos.single;
+      const transport = ChatTransport.wifiDirect;
+
+      Future<void> transfer(
+        PairingRepository from,
+        PairingRepository to,
+      ) async {
+        final entries = (await from.loadCoupleActivity()).own.values
+            .toList()
+            .reversed;
+        for (final entry in entries) {
+          final wire = await from.prepareCoupleRetry(
+            transport,
+            entry.event.id,
+            incoming: false,
+          );
+          if (wire != null) await to.acceptChatMessage(transport, wire);
+        }
+      }
+
+      await transfer(a, b);
+      await b.saveAlbumCollection('Vacaciones', {photo.id});
+      await b.setAlbumFavorite(photo.id, true);
+
+      final stored = await peer('b').loadAlbum();
+      expect(stored.pending, 1);
+      expect(stored.photos.single.id, photo.id);
+      expect(stored.organization.favorites, {photo.id});
+      expect(stored.organization.collections.single.photoIds, {photo.id});
+      await transfer(b, a);
+      final synced = (await peer('a').loadAlbum()).organization;
+      expect(synced.collections.single.name, 'Vacaciones');
+      expect(synced.collections.single.photoIds, {photo.id});
+      expect(synced.favorites, isEmpty);
+      final id = synced.collections.single.id;
+      await a.saveAlbumCollection('Verano', const {}, id: id);
+      await transfer(a, b);
+      expect(
+        (await peer('b').loadAlbum()).organization.collections.single.name,
+        'Verano',
+      );
+
+      await a.removeAlbumPhoto(photo.id);
+      await transfer(a, b);
+      final archive = (await b.unlink()).archives.single;
+      expect(archive.photos, isEmpty);
+      expect(archive.albumOrganization.favorites, isEmpty);
+      final persisted = (await peer(
+        'b',
+      ).load()).archives.single.albumOrganization;
+      expect(persisted.collections.single.name, 'Verano');
+      expect(persisted.collections.single.photoIds, isEmpty);
+    },
+  );
+
+  test('a shared album stays deleted after a concurrent rename', () async {
     final a = peer('a');
     final b = peer('b');
     await pair(a, b);
-    await a.addAlbumPhoto(sampleAlbumJpeg, 'Viaje');
-    final photo = (await a.loadAlbum()).photos.single;
-    const transport = ChatTransport.wifiDirect;
+    await a.saveAlbumCollection('Original', const {});
+    final id = (await a.loadAlbum()).organization.collections.single.id;
+    const transport = ChatTransport.bluetooth;
 
-    Future<void> transfer() async {
-      final entries = (await a.loadCoupleActivity()).own.values;
-      for (final entry in entries) {
-        final wire = await a.prepareCoupleRetry(
-          transport,
-          entry.event.id,
+    Future<void> deliver(PairingRepository from, PairingRepository to) async {
+      final event = (await from.loadCoupleActivity()).own.values.single.event;
+      expect(
+        await from.prepareCoupleRetry(
+          ChatTransport.sms,
+          event.id,
           incoming: false,
-        );
-        if (wire != null) await b.acceptChatMessage(transport, wire);
-      }
+        ),
+        isNull,
+      );
+      final wire = await from.prepareCoupleRetry(
+        transport,
+        event.id,
+        incoming: false,
+      );
+      expect(wire, isNotNull);
+      await to.acceptChatMessage(transport, wire!);
     }
 
-    await transfer();
-    await b.saveAlbumCollection('Vacaciones', {photo.id});
-    await b.setAlbumFavorite(photo.id, true);
-
-    final stored = await peer('b').loadAlbum();
-    expect(stored.pending, 0);
-    expect(stored.photos.single.id, photo.id);
-    expect(stored.organization.favorites, {photo.id});
-    expect(stored.organization.collections.single.photoIds, {photo.id});
-    expect((await a.loadAlbum()).organization.isEmpty, isTrue);
-
-    await a.removeAlbumPhoto(photo.id);
-    await transfer();
-    final archive = (await b.unlink()).archives.single;
-    expect(archive.photos, isEmpty);
-    expect(archive.albumOrganization.favorites, isEmpty);
-    final persisted = (await peer(
-      'b',
-    ).load()).archives.single.albumOrganization;
-    expect(persisted.collections.single.name, 'Vacaciones');
-    expect(persisted.collections.single.photoIds, isEmpty);
+    await deliver(a, b);
+    await a.saveAlbumCollection('Nombre tardío', const {}, id: id);
+    await b.removeAlbumCollection(id);
+    await deliver(b, a);
+    await deliver(a, b);
+    expect((await peer('a').loadAlbum()).organization.collections, isEmpty);
+    expect((await peer('b').loadAlbum()).organization.collections, isEmpty);
   });
 
   testWidgets(
@@ -128,7 +184,7 @@ void main() {
       final imported = await a.loadAlbum();
       expect(imported.photos, hasLength(4));
       expect(imported.organization.collections.single.photoIds, hasLength(4));
-      expect(imported.pending, 4);
+      expect(imported.pending, 5);
     },
   );
 }

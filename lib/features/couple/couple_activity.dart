@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:uuid/uuid.dart';
 
+import '../album/album_organization.dart';
 import '../album/album_photo.dart';
 import '../calendar/shared_calendar_event.dart';
 
@@ -47,7 +48,8 @@ class CoupleEvent {
        isJournal = false,
        journalNote = null,
        isGoal = false,
-       goalDetails = null;
+       goalDetails = null,
+       albumChange = null;
 
   const CoupleEvent.calendar({
     required this.id,
@@ -62,7 +64,8 @@ class CoupleEvent {
        isJournal = false,
        journalNote = null,
        isGoal = false,
-       goalDetails = null;
+       goalDetails = null,
+       albumChange = null;
 
   CoupleEvent.album({
     required this.id,
@@ -77,7 +80,8 @@ class CoupleEvent {
        isJournal = false,
        journalNote = null,
        isGoal = false,
-       goalDetails = null;
+       goalDetails = null,
+       albumChange = null;
 
   const CoupleEvent.journal({
     required this.id,
@@ -92,7 +96,8 @@ class CoupleEvent {
        isJournal = true,
        value = journalNote == null ? 0 : 1,
        isGoal = false,
-       goalDetails = null;
+       goalDetails = null,
+       albumChange = null;
 
   CoupleEvent.goal({
     required this.id,
@@ -107,7 +112,25 @@ class CoupleEvent {
        isJournal = false,
        journalNote = null,
        isGoal = true,
+       albumChange = null,
        value = goalDetails == null ? 0 : (goalDetails.completed ? 2 : 1);
+
+  const CoupleEvent.collection({
+    required this.id,
+    required this.revision,
+    required String this.target,
+    required AlbumCollectionChange change,
+  }) : albumChange = change,
+       value = 0,
+       isCalendar = false,
+       details = null,
+       isAlbum = false,
+       albumPart = null,
+       isProfile = false,
+       isJournal = false,
+       journalNote = null,
+       isGoal = false,
+       goalDetails = null;
 
   static const _marker = 0xff;
   static const _moodType = 1;
@@ -120,6 +143,7 @@ class CoupleEvent {
   static const _profilePartType = 8;
   static const _plannedGoalType = 9;
   static const _detailedJournalType = 10;
+  static const _collectionType = 11;
   static const _headerLength = 23;
   static const _uuidLength = 16;
 
@@ -139,8 +163,12 @@ class CoupleEvent {
 
   final bool isGoal;
   final GoalDetails? goalDetails;
+  final AlbumCollectionChange? albumChange;
 
-  bool get requiresNearby => isAlbum || isJournal || isGoal;
+  bool get isSharedAlbum => (isAlbum && !isProfile) || albumChange != null;
+
+  bool get requiresNearby =>
+      isAlbum || albumChange != null || isJournal || isGoal;
 
   static String goalScope(String id) => 'goal:$id';
 
@@ -151,7 +179,13 @@ class CoupleEvent {
   static String albumScope(String id, int? index) =>
       'album:$id:${index ?? 'removed'}';
 
+  static String collectionScope(String id, [String? photoId]) =>
+      'collection:$id:${photoId ?? ''}';
+
   String get scope {
+    if (albumChange case final change?) {
+      return collectionScope(target!, change.photoId);
+    }
     if (isGoal) return goalScope(target!);
     if (isJournal) return journalScope(target!);
     if (isProfile) return 'profile:$revision:${albumPart!.index}';
@@ -265,6 +299,40 @@ class CoupleEvent {
           target: Uuid.unparse(bytes, offset: _headerLength),
           journalNote: note,
         );
+      case _collectionType
+          when bytes.length >= _headerLength + _uuidLength &&
+              _isUuid(bytes, _headerLength):
+        final offset = _headerLength + _uuidLength;
+        AlbumCollectionChange change;
+        if (value == 0 && bytes.length == offset) {
+          change = const AlbumCollectionChange.remove();
+        } else if (value == 2 &&
+            bytes.length == offset + _uuidLength &&
+            _isUuid(bytes, offset)) {
+          change = AlbumCollectionChange.add(
+            Uuid.unparse(bytes, offset: offset),
+          );
+        } else if (value == 1 &&
+            bytes.length > offset &&
+            bytes.length <= offset + maxAlbumNameLength * 4) {
+          try {
+            final title = utf8.decode(bytes.sublist(offset)).trim();
+            if (title.isEmpty || title.runes.length > maxAlbumNameLength) {
+              return null;
+            }
+            change = AlbumCollectionChange.rename(title);
+          } on FormatException {
+            return null;
+          }
+        } else {
+          return null;
+        }
+        return CoupleEvent.collection(
+          id: Uuid.unparse(bytes),
+          revision: revision,
+          target: Uuid.unparse(bytes, offset: _headerLength),
+          change: change,
+        );
       case _albumPartType || _profilePartType
           when (bytes[17] == _profilePartType || revision == 1) &&
               bytes.length > _headerLength + _uuidLength + 1 &&
@@ -303,6 +371,12 @@ class CoupleEvent {
     final part = albumPart;
     final note = journalNote;
     final goal = goalDetails;
+    final collection = albumChange;
+    final collectionBytes = switch ((collection?.name, collection?.photoId)) {
+      (final String title, _) => utf8.encode(title),
+      (_, final String id) => Uuid.parse(id),
+      _ => const <int>[],
+    };
     final goalPayload = goal?.encodePayload() ?? const <int>[];
     final journalPayload = note?.payload() ?? const <int>[];
     final title = calendar == null
@@ -314,11 +388,14 @@ class CoupleEvent {
           (calendar == null ? 0 : 4 + title.length) +
           (part == null ? 0 : 1 + part.bytes.length) +
           (note == null ? 0 : 4 + journalPayload.length) +
-          goalPayload.length,
+          goalPayload.length +
+          collectionBytes.length,
     );
     bytes.setRange(0, _uuidLength, Uuid.parse(id));
     bytes[16] = _marker;
-    bytes[17] = isGoal
+    bytes[17] = collection != null
+        ? _collectionType
+        : isGoal
         ? (goal?.hasPlanning == true ? _plannedGoalType : _goalType)
         : isJournal
         ? (note?.extended == true ? _detailedJournalType : _journalType)
@@ -335,13 +412,16 @@ class CoupleEvent {
         : _reactionType;
     final numbers = ByteData.sublistView(bytes);
     numbers.setUint32(18, revision);
-    bytes[22] = value;
+    bytes[22] = collection?.kind ?? value;
     if (targetId != null) {
       bytes.setRange(_headerLength, dataOffset, Uuid.parse(targetId));
     }
     if (calendar != null) {
       numbers.setUint32(dataOffset, calendar.packedDay);
       bytes.setRange(dataOffset + 4, bytes.length, title);
+    }
+    if (collectionBytes.isNotEmpty) {
+      bytes.setRange(dataOffset, bytes.length, collectionBytes);
     }
     if (goalPayload.isNotEmpty) {
       bytes.setRange(dataOffset, bytes.length, goalPayload);
@@ -445,6 +525,47 @@ class CoupleActivity {
     albumParts(id, incoming: incoming),
     incoming: incoming,
   );
+
+  CoupleEvent? collectionHeader(String id, {required bool ownWinsTie}) {
+    final scope = CoupleEvent.collectionScope(id);
+    final local = own[scope]?.event;
+    final remote = peer[scope]?.event;
+    if (local == null) return remote;
+    if (remote == null) return local;
+    if (local.albumChange!.removed) return local;
+    if (remote.albumChange!.removed) return remote;
+    if (local.revision == remote.revision) return ownWinsTie ? local : remote;
+    return local.revision > remote.revision ? local : remote;
+  }
+
+  List<AlbumCollection> albumCollections(
+    Set<String> availablePhotos, {
+    required bool ownWinsTie,
+  }) {
+    final ids = <String>{};
+    final members = <String, Set<String>>{};
+    for (final entry in [...own.values, ...peer.values]) {
+      final change = entry.event.albumChange;
+      if (change == null) continue;
+      final id = entry.event.target!;
+      final photo = change.photoId;
+      if (photo == null) {
+        ids.add(id);
+      } else if (availablePhotos.contains(photo)) {
+        (members[id] ??= {}).add(photo);
+      }
+    }
+    return List.unmodifiable([
+      for (final id in ids)
+        if (collectionHeader(id, ownWinsTie: ownWinsTie)?.albumChange?.name
+            case final name?)
+          AlbumCollection(
+            id,
+            name,
+            Set.unmodifiable(members[id] ?? const <String>{}),
+          ),
+    ]);
+  }
 
   CoupleEvent? goalEvent(String id, {required bool ownWinsTie}) {
     final scope = CoupleEvent.goalScope(id);

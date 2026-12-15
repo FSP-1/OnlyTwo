@@ -32,8 +32,24 @@ class AlbumCollection {
   List<Object> encode() => [id, name, photoIds.toList()];
 }
 
-/// On-device organization. Collections reference photo IDs; they never store
-/// or transfer another copy of a photo.
+class AlbumCollectionChange {
+  const AlbumCollectionChange.rename(String this.name) : photoId = null;
+  const AlbumCollectionChange.add(String this.photoId) : name = null;
+  const AlbumCollectionChange.remove() : name = null, photoId = null;
+
+  final String? name;
+  final String? photoId;
+
+  bool get removed => name == null && photoId == null;
+  int get kind => photoId != null
+      ? 2
+      : removed
+      ? 0
+      : 1;
+}
+
+/// Gallery organization. The active relationship stores favorites locally and
+/// derives collections from shared operations. Archives keep a read-only copy.
 class AlbumOrganization {
   const AlbumOrganization({
     this.collections = const [],
@@ -64,19 +80,6 @@ class AlbumOrganization {
     collections.map((item) => item.encode()).toList(),
     favorites.toList(),
   ];
-
-  AlbumOrganization save(AlbumCollection collection) => AlbumOrganization(
-    collections: List.unmodifiable([
-      ...collections.where((item) => item.id != collection.id),
-      collection,
-    ]),
-    favorites: favorites,
-  );
-
-  AlbumOrganization removeCollection(String id) => AlbumOrganization(
-    collections: List.unmodifiable(collections.where((item) => item.id != id)),
-    favorites: favorites,
-  );
 
   AlbumOrganization withFavorite(String id, bool enabled) => AlbumOrganization(
     collections: collections,

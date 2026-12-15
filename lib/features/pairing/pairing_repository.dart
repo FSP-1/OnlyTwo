@@ -322,13 +322,13 @@ class PairingRepository {
     final state = await _current();
     final pending = {
       for (final entry in state.activity.own.values)
-        if (entry.pending && entry.event.isAlbum && !entry.event.isProfile)
-          entry.event.target,
+        if (entry.pending && entry.event.isSharedAlbum) entry.event.target,
     };
+    final photos = state.activity.albumPhotos();
     return (
       active: state.session?.active == true,
-      photos: state.activity.albumPhotos(),
-      organization: state.albumOrganization,
+      photos: photos,
+      organization: state.visibleAlbumOrganization(photos),
       pending: pending.length,
     );
   });
@@ -337,56 +337,129 @@ class PairingRepository {
     String name,
     Set<String> photoIds, {
     String? id,
-  }) => _changeAlbumOrganization((state) {
+  }) => _changeSharedAlbum((state) {
     final title = name.trim();
     if (title.isEmpty || title.runes.length > maxAlbumNameLength) {
       throw const TransportException(
         'Escribe un nombre de hasta 60 caracteres.',
       );
     }
-    final organization = state.albumOrganization;
-    if (id != null && !organization.collections.any((item) => item.id == id)) {
+    final target = id ?? const Uuid().v4();
+    final previous = _collectionHeader(state, target);
+    if (id != null && previous?.albumChange?.name == null) {
       throw const TransportException('El álbum ya no está disponible.');
     }
-    final photos = state.activity
-        .albumPhotos()
-        .map((photo) => photo.id)
-        .toSet();
-    return organization.save(
-      AlbumCollection(
-        id ?? const Uuid().v4(),
-        title,
-        Set.unmodifiable(photoIds.intersection(photos)),
-      ),
+    final activity = _writeCollectionHeader(
+      state.activity,
+      target,
+      previous,
+      AlbumCollectionChange.rename(title),
+    );
+    return _addCollectionMembers(
+      activity,
+      target,
+      _availableAlbumPhotos(state, photoIds),
     );
   });
 
   Future<void> addPhotosToAlbumCollection(String id, Set<String> photoIds) =>
-      _changeAlbumOrganization((state) {
-        final organization = state.albumOrganization;
-        final collection = organization.collections
-            .where((item) => item.id == id)
-            .firstOrNull;
-        if (collection == null) {
+      _changeSharedAlbum((state) {
+        if (_collectionHeader(state, id)?.albumChange?.name == null) {
           throw const TransportException('El álbum ya no está disponible.');
         }
-        final photos = state.activity
-            .albumPhotos()
-            .map((photo) => photo.id)
-            .toSet();
-        final selected = photoIds.intersection(photos);
-        return organization.save(
-          AlbumCollection(
-            id,
-            collection.name,
-            Set.unmodifiable({...collection.photoIds, ...selected}),
-          ),
+        return _addCollectionMembers(
+          state.activity,
+          id,
+          _availableAlbumPhotos(state, photoIds),
         );
       });
 
-  Future<void> removeAlbumCollection(String id) => _changeAlbumOrganization(
-    (state) => state.albumOrganization.removeCollection(id),
-  );
+  Future<void> removeAlbumCollection(String id) => _changeSharedAlbum((state) {
+    final previous = _collectionHeader(state, id);
+    if (previous?.albumChange?.name == null) return state.activity;
+    return _writeCollectionHeader(
+      state.activity,
+      id,
+      previous,
+      const AlbumCollectionChange.remove(),
+    );
+  });
+
+  Future<void> _changeSharedAlbum(CoupleActivity Function(_Lifecycle) change) =>
+      _serial(() async {
+        final state = await _current();
+        if (state.session?.active != true) {
+          throw const TransportException(
+            'Vincula los móviles para usar el álbum.',
+          );
+        }
+        final activity = change(state);
+        if (!identical(activity, state.activity)) {
+          await _write(state.withActivity(activity), wakeSync: true);
+        }
+      });
+
+  CoupleEvent? _collectionHeader(_Lifecycle state, String id) =>
+      state.activity.collectionHeader(
+        id,
+        ownWinsTie: state.session?.role == PairingRole.inviter,
+      );
+
+  Set<String> _availableAlbumPhotos(_Lifecycle state, Set<String> ids) => {
+    for (final photo in state.activity.albumPhotos())
+      if (ids.contains(photo.id)) photo.id,
+  };
+
+  CoupleActivity _writeCollectionHeader(
+    CoupleActivity activity,
+    String id,
+    CoupleEvent? previous,
+    AlbumCollectionChange change,
+  ) {
+    if (previous != null && previous.albumChange!.name == change.name) {
+      return activity;
+    }
+    final revision = previous?.revision ?? 0;
+    if (revision == 0xffffffff) {
+      throw const TransportException(
+        'Este álbum agotó su contador de cambios.',
+      );
+    }
+    return activity.set(
+      CoupleEvent.collection(
+        id: const Uuid().v4(),
+        revision: revision + 1,
+        target: id,
+        change: change,
+      ),
+      incoming: false,
+      pending: true,
+    );
+  }
+
+  CoupleActivity _addCollectionMembers(
+    CoupleActivity activity,
+    String id,
+    Set<String> photos,
+  ) {
+    for (final photo in photos) {
+      final scope = CoupleEvent.collectionScope(id, photo);
+      if (activity.own.containsKey(scope) || activity.peer.containsKey(scope)) {
+        continue;
+      }
+      activity = activity.set(
+        CoupleEvent.collection(
+          id: const Uuid().v4(),
+          revision: 1,
+          target: id,
+          change: AlbumCollectionChange.add(photo),
+        ),
+        incoming: false,
+        pending: true,
+      );
+    }
+    return activity;
+  }
 
   Future<void> setAlbumFavorite(String id, bool favorite) =>
       _changeAlbumOrganization((state) {
@@ -435,10 +508,8 @@ class PairingRepository {
         'La foto no tiene el formato o tamaño admitido.',
       );
     }
-    final collection = state.albumOrganization.collections
-        .where((item) => item.id == collectionId)
-        .firstOrNull;
-    if (collectionId != null && collection == null) {
+    if (collectionId != null &&
+        _collectionHeader(state, collectionId)?.albumChange?.name == null) {
       throw const TransportException('El álbum ya no está disponible.');
     }
 
@@ -474,19 +545,10 @@ class PairingRepository {
       }
     }
 
-    var updated = state.withActivity(activity);
-    if (collection != null) {
-      updated = updated.withAlbumOrganization(
-        state.albumOrganization.save(
-          AlbumCollection(
-            collection.id,
-            collection.name,
-            Set.unmodifiable({...collection.photoIds, ...ids}),
-          ),
-        ),
-      );
+    if (collectionId != null) {
+      activity = _addCollectionMembers(activity, collectionId, ids);
     }
-    await _write(updated, wakeSync: true);
+    await _write(state.withActivity(activity), wakeSync: true);
   });
 
   Future<void> removeAlbumPhoto(String id) => _serial(() async {
@@ -1016,7 +1078,8 @@ class PairingRepository {
       return _acceptAlbumEvent(updated, event);
     }
     final target = event.target;
-    if (!event.isCalendar &&
+    if (event.albumChange == null &&
+        !event.isCalendar &&
         !event.isJournal &&
         !event.isGoal &&
         target != null &&
@@ -1039,7 +1102,11 @@ class PairingRepository {
         previous?.isGoal == true &&
         previous?.goalDetails == null &&
         event.goalDetails != null;
+    final wouldRestoreCollection =
+        previous?.albumChange?.removed == true &&
+        event.albumChange?.name != null;
     final changed =
+        !wouldRestoreCollection &&
         !wouldRestoreGoal &&
         !wouldRestoreCalendarEvent &&
         !wouldRestoreJournalEntry &&
@@ -1340,7 +1407,9 @@ class PairingRepository {
           message.id: reaction,
     }),
     photos: state.activity.albumPhotos(),
-    albumOrganization: state.albumOrganization,
+    albumOrganization: state.visibleAlbumOrganization(
+      state.activity.albumPhotos(),
+    ),
     journal: state.activity.journalEntries(),
     goals: state.activity.goals(
       ownWinsTie: current.role == PairingRole.inviter,
@@ -1475,6 +1544,26 @@ class PairingRepository {
       final expired = state.withSession(null);
       await _write(expired);
       return expired;
+    }
+    final legacy = state.albumOrganization;
+    if (session?.active == true && legacy.collections.isNotEmpty) {
+      var activity = state.activity;
+      for (final item in legacy.collections) {
+        activity = _writeCollectionHeader(
+          activity,
+          item.id,
+          _collectionHeader(state, item.id),
+          AlbumCollectionChange.rename(item.name),
+        );
+        activity = _addCollectionMembers(activity, item.id, item.photoIds);
+      }
+      final migrated = state
+          .withActivity(activity)
+          .withAlbumOrganization(
+            AlbumOrganization(favorites: legacy.favorites),
+          );
+      await _write(migrated, wakeSync: true);
+      return migrated;
     }
     return state;
   }
@@ -1845,6 +1934,15 @@ class _Lifecycle {
   final List<ChatMessage> messages;
   final CoupleActivity activity;
   final AlbumOrganization albumOrganization;
+
+  AlbumOrganization visibleAlbumOrganization(List<AlbumPhoto> photos) =>
+      AlbumOrganization(
+        collections: activity.albumCollections(
+          photos.map((photo) => photo.id).toSet(),
+          ownWinsTie: session?.role == PairingRole.inviter,
+        ),
+        favorites: albumOrganization.favorites,
+      );
 
   TransportCounters countersFor(EncryptedTransport transport) =>
       counters[transport] ?? TransportCounters.empty;

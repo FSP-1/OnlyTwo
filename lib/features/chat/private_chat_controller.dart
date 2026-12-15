@@ -198,12 +198,10 @@ class PrivateChatController extends ChangeNotifier {
         final sms = _transport == ChatTransport.sms;
         albumHeld =
             sms &&
-            [...activity.peer.values, ...activity.own.values].any(
-              (entry) =>
-                  entry.pending &&
-                  entry.event.isAlbum &&
-                  !entry.event.isProfile,
-            );
+            [
+              ...activity.peer.values,
+              ...activity.own.values,
+            ].any((entry) => entry.pending && entry.event.isSharedAlbum);
         journalHeld =
             sms &&
             [
