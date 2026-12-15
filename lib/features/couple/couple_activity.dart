@@ -157,6 +157,11 @@ class CoupleEvent {
     return isCalendar ? calendarScope(target!) : target ?? '';
   }
 
+  bool sameOperation(CoupleEvent other) =>
+      id == other.id &&
+      revision == other.revision &&
+      base64Encode(encode()) == base64Encode(other.encode());
+
   CoupleMood get mood => CoupleMood.values[value];
   CoupleReaction get reaction => CoupleReaction.values[value];
 

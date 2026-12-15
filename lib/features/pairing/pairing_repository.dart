@@ -782,8 +782,7 @@ class PairingRepository {
     final part = event.albumPart;
     if (part != null && activity.albumRemoved(id, incoming: true)) return false;
     if (previous != null) {
-      if (previous.id != event.id ||
-          base64Encode(previous.encode()) != base64Encode(event.encode())) {
+      if (!previous.sameOperation(event)) {
         return false;
       }
       await _write(
@@ -830,8 +829,7 @@ class PairingRepository {
       return false;
     }
     final previous = activity.peer[event.scope]?.event;
-    if (previous != null &&
-        base64Encode(previous.encode()) != base64Encode(event.encode())) {
+    if (previous != null && !previous.sameOperation(event)) {
       return false;
     }
     final next = [
@@ -901,22 +899,16 @@ class PairingRepository {
         !wouldRestoreCalendarEvent &&
         !wouldRestoreJournalEntry &&
         event.revision > previousRevision;
-    final sameEvent =
-        previous?.revision == event.revision &&
-        previous?.id == event.id &&
-        previous?.value == event.value &&
-        previous?.details?.packedDay == event.details?.packedDay &&
-        previous?.details?.title == event.details?.title &&
-        previous?.journalNote?.createdSeconds ==
-            event.journalNote?.createdSeconds &&
-        previous?.journalNote?.text == event.journalNote?.text &&
-        previous?.goalDetails?.title == event.goalDetails?.title;
-    final activity = changed || sameEvent
+    final duplicate = previous?.sameOperation(event) ?? false;
+    final activity = changed
         ? updated.activity.set(event, incoming: true, pending: true)
+        : duplicate
+        ? updated.activity.set(previous!, incoming: true, pending: true)
         : updated.activity;
     await _write(
       updated.withActivity(activity),
-      wakeSync: changed || sameEvent,
+      notify: changed || duplicate,
+      wakeSync: changed || duplicate,
     );
     return changed;
   }
@@ -937,7 +929,7 @@ class PairingRepository {
       transport.encryption,
       control.encode(),
     );
-    await _write(prepared.state);
+    await _write(prepared.state, notify: false);
     return prepared.frame;
   });
 
@@ -954,7 +946,7 @@ class PairingRepository {
         ? null
         : SyncControl.decode(received.bytes);
     if (control != null) {
-      await _write(received.state);
+      await _write(received.state, notify: false);
       return (changed: false, control: control);
     }
     return (

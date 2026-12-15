@@ -11,3 +11,7 @@
 | 021 | Security Hardening |
 | 022 | Release & Distribution |
 | 023 | Traducción |
+
+## OnlyTwo 1.1
+
+[Guía de la fase 2](phase-2.md)
