@@ -3,12 +3,15 @@ import 'package:flutter/foundation.dart';
 import '../couple/couple_activity.dart';
 import '../pairing/pairing_repository.dart';
 import 'chat_message.dart';
+import 'nearby_sync.dart';
+import 'sync_control.dart';
 
 class PrivateChatController extends ChangeNotifier {
   PrivateChatController(this._repository, this._transport);
 
   final PairingRepository _repository;
   final ChatTransport _transport;
+  final _nearby = NearbySync();
   bool _disposed = false;
   bool _profileQueued = false;
   DateTime? lastPartnerActivity;
@@ -40,8 +43,14 @@ class PrivateChatController extends ChangeNotifier {
     await refresh();
   }
 
-  Future<void> receive(String frame) async {
-    if (await _repository.acceptChatMessage(_transport, frame)) {
+  Future<void> receive(
+    String frame, {
+    Future<void> Function(String)? reply,
+  }) async {
+    final result = await _repository.receiveChatFrame(_transport, frame);
+    if (result.control case final control?) {
+      if (reply != null) await synchronizeNearby(reply, received: control);
+    } else if (result.changed) {
       lastPartnerActivity = DateTime.now();
       await refresh();
     }
@@ -59,6 +68,47 @@ class PrivateChatController extends ChangeNotifier {
     } finally {
       if (!_disposed) await refresh();
     }
+  }
+
+  Future<void> queueNearbyMessage(
+    String text,
+    Future<void> Function(String) submit,
+  ) async {
+    final error = chatTextError(text, maxTextBytes);
+    if (error != null) throw TransportException(error);
+    await _repository.enqueueChatMessage(text);
+    await refresh();
+    // The local copy is already queued. A failed connection can retry it.
+    try {
+      await synchronizeNearby(submit);
+    } catch (error) {
+      if (error is Error) rethrow;
+    }
+  }
+
+  Future<void> synchronizeNearby(
+    Future<void> Function(String) submit, {
+    SyncControl? received,
+  }) async {
+    final leader = await _repository.isSyncLeader();
+    if (leader == null || _disposed) return;
+    await _nearby.run(
+      leader: leader,
+      received: received,
+      send: (control) async {
+        if (_disposed) {
+          throw const TransportException('La pantalla del chat se cerró.');
+        }
+        final frame = await _repository.prepareSyncControl(_transport, control);
+        if (_disposed) {
+          throw const TransportException('La pantalla del chat se cerró.');
+        }
+        await submit(frame);
+      },
+      batch: ({required receiptsOnly}) async {
+        await synchronize(submit, receiptsOnly: receiptsOnly);
+      },
+    );
   }
 
   bool _eligibleMessage(ChatMessage message, {required bool automatic}) =>
@@ -101,6 +151,7 @@ class PrivateChatController extends ChangeNotifier {
   synchronize(
     Future<void> Function(String) submit, {
     bool automatic = false,
+    bool receiptsOnly = false,
   }) async {
     final history = await _repository.loadChat();
     final pending = [
@@ -108,11 +159,12 @@ class PrivateChatController extends ChangeNotifier {
         (message) =>
             message.incoming && _eligibleMessage(message, automatic: automatic),
       ),
-      ...history.where(
-        (message) =>
-            !message.incoming &&
-            _eligibleMessage(message, automatic: automatic),
-      ),
+      if (!receiptsOnly)
+        ...history.where(
+          (message) =>
+              !message.incoming &&
+              _eligibleMessage(message, automatic: automatic),
+        ),
     ];
     var sent = 0;
     var skipped = 0;
@@ -169,7 +221,7 @@ class PrivateChatController extends ChangeNotifier {
             if (_eligibleEvent(entry, automatic: automatic))
               (id: entry.event.id, incoming: true),
           for (final entry in activity.own.values)
-            if (_eligibleEvent(entry, automatic: automatic))
+            if (!receiptsOnly && _eligibleEvent(entry, automatic: automatic))
               (id: entry.event.id, incoming: false),
         ];
         for (final entry in pendingEvents) {

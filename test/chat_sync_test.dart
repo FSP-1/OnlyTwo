@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:onlytwo/features/chat/chat_message.dart';
 import 'package:onlytwo/features/chat/private_chat_controller.dart';
 import 'package:onlytwo/features/chat/private_chat_screen.dart';
+import 'package:onlytwo/features/chat/sync_control.dart';
 
 import 'private_chat_test.dart' show pair, peer;
 
@@ -115,6 +116,63 @@ void main() {
     },
   );
 
+  for (final transport in [ChatTransport.bluetooth, ChatTransport.wifiDirect]) {
+    test(
+      'exchanges both pending batches in role order over ${transport.name}',
+      () async {
+        final a = peer('a');
+        final b = peer('b');
+        await pair(a, b);
+        await a.enqueueChatMessage('Primero A');
+        await b.enqueueChatMessage('Después B');
+        final chatA = PrivateChatController(a, transport);
+        final chatB = PrivateChatController(b, transport);
+        addTearDown(chatA.dispose);
+        addTearDown(chatB.dispose);
+
+        final wire = <({bool fromA, String frame})>[];
+        Future<void> fromA(String frame) async =>
+            wire.add((fromA: true, frame: frame));
+        Future<void> fromB(String frame) async =>
+            wire.add((fromA: false, frame: frame));
+
+        // Both request sync before either has received a frame.
+        await Future.wait([
+          chatA.synchronizeNearby(fromA),
+          chatB.synchronizeNearby(fromB),
+        ]);
+        final arrivals = <String>[];
+        while (wire.isNotEmpty) {
+          final next = wire.removeAt(0);
+          if (next.fromA) {
+            await chatB.receive(next.frame, reply: fromB);
+          } else {
+            await chatA.receive(next.frame, reply: fromA);
+          }
+          final target = next.fromA ? b : a;
+          for (final entry in (await target.loadChat()).where(
+            (entry) => entry.incoming,
+          )) {
+            if (!arrivals.contains(entry.text)) arrivals.add(entry.text);
+          }
+        }
+
+        expect(arrivals, ['Primero A', 'Después B']);
+        for (final repository in [a, b]) {
+          final history = await repository.loadChat();
+          expect(
+            history.where((entry) => !entry.incoming).single.state,
+            ChatMessageState.delivered,
+          );
+          expect(
+            history.where((entry) => entry.incoming).single.receiptPending,
+            isFalse,
+          );
+        }
+      },
+    );
+  }
+
   testWidgets(
     'queues before opening a transport and shows delivered only after an ack',
     (tester) async {
@@ -162,12 +220,26 @@ void main() {
       expect(calls.last.method, 'send');
       expect(find.textContaining('Entregado'), findsNothing);
 
+      final ready = await tester.runAsync(() async {
+        final b = peer('b');
+        final offer = await b.receiveChatFrame(
+          ChatTransport.wifiDirect,
+          calls.last.arguments as String,
+        );
+        expect(offer.control?.step, SyncStep.offer);
+        return b.prepareSyncControl(
+          ChatTransport.wifiDirect,
+          offer.control!.next(SyncStep.ready),
+        );
+      });
+      final beforeReady = calls.length;
+      await event('received', ready);
       final receipt = await tester.runAsync(() async {
         final b = peer('b');
         expect(
           await b.acceptChatMessage(
             ChatTransport.wifiDirect,
-            calls.last.arguments as String,
+            calls[beforeReady].arguments as String,
           ),
           isTrue,
         );

@@ -13,6 +13,7 @@ import '../calendar/shared_calendar_event.dart';
 import '../goals/shared_goal.dart';
 import '../journal/journal_entry.dart';
 import '../chat/chat_message.dart';
+import '../chat/sync_control.dart';
 import '../couple/couple_activity.dart';
 import '../couple/shared_partner_profile.dart';
 import '../identity/local_identity_repository.dart';
@@ -920,65 +921,105 @@ class PairingRepository {
     return changed;
   }
 
-  Future<bool> acceptChatMessage(ChatTransport transport, String wire) =>
-      _serial(() async {
-        final received = await _readFrame(wire, transport.encryption);
-        if (received == null) return false;
-        if (CoupleEvent.matches(received.bytes)) {
-          return _acceptCoupleEvent(received.state, received.bytes, transport);
-        }
-        final payload = ChatPayload.decode(received.bytes);
-        if (payload == null) return false;
-        final updated = received.state;
-        final messages = updated.messages.toList();
-        final index = messages.indexWhere(
-          (message) => message.id == payload.id,
-        );
-        if (payload.isReceipt) {
-          final activity = updated.activity;
-          final entry = activity.own.values
-              .where((entry) => entry.event.id == payload.id)
-              .firstOrNull;
-          if (entry != null) {
-            await _write(
-              updated.withActivity(
-                activity.set(entry.event, incoming: false, pending: false),
-              ),
-            );
-            return entry.pending;
-          }
-          if (index < 0 || messages[index].incoming) return false;
-          final changed = messages[index].state != ChatMessageState.delivered;
-          messages[index] = messages[index].update(ChatMessageState.delivered);
-          await _write(updated.withMessages(messages));
-          return changed;
-        }
-        if (index >= 0) {
-          final original = messages[index];
-          if (original.incoming && original.text == payload.text) {
-            messages[index] = original.update(
-              ChatMessageState.received,
-              receiptPending: true,
-            );
-          }
-          await _write(
-            updated.withMessages(messages),
-            wakeSync: original.incoming && original.text == payload.text,
-          );
-          return false;
-        }
-        messages.add(
-          ChatMessage(
-            id: payload.id,
-            text: payload.text,
-            localTime: _clock().toLocal(),
-            state: ChatMessageState.received,
-            receiptPending: true,
+  Future<bool?> isSyncLeader() => _serial(() async {
+    final session = (await _current()).session;
+    return session?.active == true
+        ? session!.role == PairingRole.inviter
+        : null;
+  });
+
+  Future<String> prepareSyncControl(
+    ChatTransport transport,
+    SyncControl control,
+  ) => _serial(() async {
+    final prepared = await _prepareFrame(
+      await _current(),
+      transport.encryption,
+      control.encode(),
+    );
+    await _write(prepared.state);
+    return prepared.frame;
+  });
+
+  Future<bool> acceptChatMessage(ChatTransport transport, String wire) async =>
+      (await receiveChatFrame(transport, wire)).changed;
+
+  Future<({bool changed, SyncControl? control})> receiveChatFrame(
+    ChatTransport transport,
+    String wire,
+  ) => _serial(() async {
+    final received = await _readFrame(wire, transport.encryption);
+    if (received == null) return (changed: false, control: null);
+    final control = transport == ChatTransport.sms
+        ? null
+        : SyncControl.decode(received.bytes);
+    if (control != null) {
+      await _write(received.state);
+      return (changed: false, control: control);
+    }
+    return (
+      changed: await _acceptChatPayload(transport, received),
+      control: null,
+    );
+  });
+
+  Future<bool> _acceptChatPayload(
+    ChatTransport transport,
+    ({List<int> bytes, _Lifecycle state}) received,
+  ) async {
+    if (CoupleEvent.matches(received.bytes)) {
+      return _acceptCoupleEvent(received.state, received.bytes, transport);
+    }
+    final payload = ChatPayload.decode(received.bytes);
+    if (payload == null) return false;
+    final updated = received.state;
+    final messages = updated.messages.toList();
+    final index = messages.indexWhere((message) => message.id == payload.id);
+    if (payload.isReceipt) {
+      final activity = updated.activity;
+      final entry = activity.own.values
+          .where((entry) => entry.event.id == payload.id)
+          .firstOrNull;
+      if (entry != null) {
+        await _write(
+          updated.withActivity(
+            activity.set(entry.event, incoming: false, pending: false),
           ),
         );
-        await _write(updated.withMessages(messages), wakeSync: true);
-        return true;
-      });
+        return entry.pending;
+      }
+      if (index < 0 || messages[index].incoming) return false;
+      final changed = messages[index].state != ChatMessageState.delivered;
+      messages[index] = messages[index].update(ChatMessageState.delivered);
+      await _write(updated.withMessages(messages));
+      return changed;
+    }
+    if (index >= 0) {
+      final original = messages[index];
+      if (original.incoming && original.text == payload.text) {
+        messages[index] = original.update(
+          ChatMessageState.received,
+          receiptPending: true,
+        );
+      }
+      await _write(
+        updated.withMessages(messages),
+        wakeSync: original.incoming && original.text == payload.text,
+      );
+      return false;
+    }
+    messages.add(
+      ChatMessage(
+        id: payload.id,
+        text: payload.text,
+        localTime: _clock().toLocal(),
+        state: ChatMessageState.received,
+        receiptPending: true,
+      ),
+    );
+    await _write(updated.withMessages(messages), wakeSync: true);
+    return true;
+  }
 
   Future<({String frame, _Lifecycle state})> _prepareFrame(
     _Lifecycle state,

@@ -52,7 +52,7 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
         isReady: () => _model.linked && _model.phase == _Phase.ready,
         isBusy: () => _model.busy,
         hasPending: chat.hasPendingAutomaticSync,
-        synchronize: () => _model.synchronize(automatic: true),
+        synchronize: _model.synchronize,
       );
     }
     _model.initialize();
@@ -268,7 +268,7 @@ class _WifiDirectViewModel extends ChangeNotifier {
       try {
         final chat = _chat;
         if (chat != null) {
-          await chat.receive(wire);
+          await chat.receive(wire, reply: (frame) => _submit(epoch, frame));
           return;
         }
         final text = await _repository.openWifiDirect(wire);
@@ -347,7 +347,8 @@ class _WifiDirectViewModel extends ChangeNotifier {
     if (chat == null) {
       await submit(await _repository.sealWifiDirect(text));
     } else {
-      await chat.send(text, submit);
+      await chat.queueNearbyMessage(text, submit);
+      return 'Mensaje guardado en la cola.';
     }
     return 'OnlyTwo escribió el mensaje en la conexión. Comprueba el texto en el otro móvil.';
   });
@@ -359,15 +360,11 @@ class _WifiDirectViewModel extends ChangeNotifier {
     await _channel.invokeMethod<void>('send', frame);
   }
 
-  Future<bool> synchronize({bool automatic = false}) =>
+  Future<bool> synchronize() =>
       _perform('Sincronizando por Wi-Fi Direct…', () async {
         final epoch = _connectionEpoch;
-        return PrivateChatController.syncStatus(
-          await _chat!.synchronize(
-            (frame) => _submit(epoch, frame),
-            automatic: automatic,
-          ),
-        );
+        await _chat!.synchronizeNearby((frame) => _submit(epoch, frame));
+        return 'Sincronizando por Wi-Fi Direct…';
       });
 
   Future<bool> _perform(

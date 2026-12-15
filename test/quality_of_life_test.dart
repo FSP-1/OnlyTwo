@@ -56,9 +56,11 @@ void main() {
     tester,
   ) async {
     late PairingRepository b;
+    late PrivateChatController remote;
     await tester.runAsync(() async {
       final a = PairingRepository(identity: LocalIdentityRepository());
       b = peer('b');
+      remote = PrivateChatController(b, ChatTransport.wifiDirect);
       await pair(a, b);
       await a.enqueueChatMessage('En espera');
     });
@@ -86,6 +88,23 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    addTearDown(remote.dispose);
+    var consumed = 1; // The first native write fails and never reaches B.
+    Future<void> finishRound() async {
+      while (consumed < sends.length) {
+        final replies = <String>[];
+        await tester.runAsync(
+          () => remote.receive(
+            sends[consumed++],
+            reply: (frame) async => replies.add(frame),
+          ),
+        );
+        for (final reply in replies) {
+          await event('received', reply);
+        }
+      }
+    }
+
     await tester.pumpWidget(const OnlyTwoApp());
     await tester.pumpAndSettle();
     await tester.tap(find.text('Chat'));
@@ -111,28 +130,12 @@ void main() {
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
     expect(sends, hasLength(2));
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
-    expect(sends, hasLength(3));
-    await tester.pump(const Duration(seconds: 5));
-    await tester.pumpAndSettle();
-    expect(sends, hasLength(3));
-    await tester.tap(find.text('Pareja conectada'));
-    await tester.pump(const Duration(seconds: 3));
-    await tester.pumpAndSettle();
-    expect(sends, hasLength(4));
-
-    final ack = await tester.runAsync(() async {
-      await b.acceptChatMessage(ChatTransport.wifiDirect, sends.last);
-      return b.prepareChatRetry(
-        ChatTransport.wifiDirect,
-        (await b.loadChat()).single.id,
-      );
-    });
-    await event('received', ack);
+    await finishRound();
+    final afterChat = sends.length;
+    expect(afterChat, greaterThan(2));
     await tester.pump(const Duration(seconds: 30));
     await tester.pumpAndSettle();
-    expect(sends, hasLength(4));
+    expect(sends, hasLength(afterChat));
 
     final metas = find.text('Metas');
     await tester.scrollUntilVisible(metas.hitTestable(), 160);
@@ -148,23 +151,10 @@ void main() {
     expect(find.text('Ir al chat para sincronizar'), findsNothing);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    expect(sends, hasLength(5));
-    final goalFrames = await tester.runAsync(() async {
-      await b.acceptChatMessage(ChatTransport.wifiDirect, sends.last);
-      await b.saveGoal('Meta de mi pareja');
-      final frames = <String>[];
-      final chat = PrivateChatController(b, ChatTransport.wifiDirect);
-      try {
-        await chat.synchronize((wire) async => frames.add(wire));
-      } finally {
-        chat.dispose();
-      }
-      return frames;
-    });
-    expect(goalFrames, hasLength(3));
-    for (final frame in goalFrames!) {
-      await event('received', frame);
-    }
+    expect(sends, hasLength(afterChat + 1));
+    await tester.runAsync(() => b.saveGoal('Meta de mi pareja'));
+    await finishRound();
+    final afterGoals = sends.length;
     expect(find.text('Metas compartidas'), findsOneWidget);
     final storedTitles = await tester.runAsync(() async {
       final local = PairingRepository(identity: LocalIdentityRepository());
@@ -178,8 +168,8 @@ void main() {
     expect(find.text('1 cambio pendiente'), findsNothing);
     await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
-    expect(sends, hasLength(6));
-    await tester.pageBack();
+    expect(sends, hasLength(afterGoals));
+    Navigator.of(tester.element(find.text('Metas compartidas'))).pop();
     await tester.pumpAndSettle();
     await tester.tap(find.text('Chat'));
     await tester.pumpAndSettle();
@@ -199,7 +189,7 @@ void main() {
     expect(find.text('Chat privado'), findsOneWidget);
     expect(stops, 1);
     await tester.pump(const Duration(seconds: 30));
-    expect(sends, hasLength(6));
+    expect(sends, hasLength(afterGoals));
   });
 
   testWidgets(

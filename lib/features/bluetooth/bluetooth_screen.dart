@@ -53,7 +53,7 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
             _model.ready && _model.listening && _model.selected != null,
         isBusy: () => _model.busy,
         hasPending: chat.hasPendingAutomaticSync,
-        synchronize: () => _model.synchronize(automatic: true),
+        synchronize: _model.synchronize,
       );
     }
     _model.initialize();
@@ -234,7 +234,11 @@ class _BluetoothViewModel extends ChangeNotifier {
     try {
       final chat = _chat;
       if (chat != null) {
-        await chat.receive(wire);
+        final address = selected;
+        await chat.receive(
+          wire,
+          reply: address == null ? null : (frame) => _submit(address, frame),
+        );
         return;
       }
       final text = await _repository.openBluetooth(wire);
@@ -317,7 +321,8 @@ class _BluetoothViewModel extends ChangeNotifier {
     if (chat == null) {
       await submit(await _repository.sealBluetooth(text));
     } else {
-      await chat.send(text, submit);
+      await chat.queueNearbyMessage(text, submit);
+      return 'Mensaje guardado en la cola.';
     }
     return 'El otro socket recibió los bytes. Comprueba el texto en el otro móvil.';
   });
@@ -330,18 +335,14 @@ class _BluetoothViewModel extends ChangeNotifier {
     });
   }
 
-  Future<bool> synchronize({bool automatic = false}) =>
+  Future<bool> synchronize() =>
       _perform('Sincronizando por Bluetooth…', () async {
         final address = selected;
         if (address == null) {
           throw const TransportException('Selecciona el móvil de destino.');
         }
-        return PrivateChatController.syncStatus(
-          await _chat!.synchronize(
-            (frame) => _submit(address, frame),
-            automatic: automatic,
-          ),
-        );
+        await _chat!.synchronizeNearby((frame) => _submit(address, frame));
+        return 'Sincronizando por Bluetooth…';
       });
 
   Future<bool> _perform(
