@@ -118,6 +118,7 @@ class CoupleEvent {
   static const _journalType = 6;
   static const _goalType = 7;
   static const _profilePartType = 8;
+  static const _plannedGoalType = 9;
   static const _headerLength = 23;
   static const _uuidLength = 16;
 
@@ -217,18 +218,20 @@ class CoupleEvent {
           target: Uuid.unparse(bytes, offset: _headerLength),
           details: details,
         );
-      case _goalType
+      case _goalType || _plannedGoalType
           when bytes.length >= _headerLength + _uuidLength &&
               _isUuid(bytes, _headerLength):
         final offset = _headerLength + _uuidLength;
+        final extended = bytes[17] == _plannedGoalType;
         GoalDetails? goal;
         if (value == 1 || value == 2) {
-          goal = GoalDetails.decode(
+          goal = GoalDetails.decodePayload(
             bytes.sublist(offset),
             completed: value == 2,
+            extended: extended,
           );
           if (goal == null) return null;
-        } else if (value != 0 || bytes.length != offset) {
+        } else if (extended || value != 0 || bytes.length != offset) {
           return null;
         }
         return CoupleEvent.goal(
@@ -293,9 +296,8 @@ class CoupleEvent {
     final calendar = details;
     final part = albumPart;
     final note = journalNote;
-    final goalText = goalDetails == null
-        ? const <int>[]
-        : utf8.encode(goalDetails!.title);
+    final goal = goalDetails;
+    final goalPayload = goal?.encodePayload() ?? const <int>[];
     final text = note == null ? const <int>[] : utf8.encode(note.text);
     final title = calendar == null
         ? const <int>[]
@@ -306,12 +308,12 @@ class CoupleEvent {
           (calendar == null ? 0 : 4 + title.length) +
           (part == null ? 0 : 1 + part.bytes.length) +
           (note == null ? 0 : 4 + text.length) +
-          goalText.length,
+          goalPayload.length,
     );
     bytes.setRange(0, _uuidLength, Uuid.parse(id));
     bytes[16] = _marker;
     bytes[17] = isGoal
-        ? _goalType
+        ? (goal?.hasPlanning == true ? _plannedGoalType : _goalType)
         : isJournal
         ? _journalType
         : isAlbum
@@ -335,7 +337,9 @@ class CoupleEvent {
       numbers.setUint32(dataOffset, calendar.packedDay);
       bytes.setRange(dataOffset + 4, bytes.length, title);
     }
-    if (goalText.isNotEmpty) bytes.setRange(dataOffset, bytes.length, goalText);
+    if (goalPayload.isNotEmpty) {
+      bytes.setRange(dataOffset, bytes.length, goalPayload);
+    }
     if (note != null) {
       numbers.setUint32(dataOffset, note.createdSeconds);
       bytes.setRange(dataOffset + 4, bytes.length, text);

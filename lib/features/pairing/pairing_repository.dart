@@ -524,8 +524,8 @@ class PairingRepository {
         );
       });
 
-  Future<void> saveGoal(String title, {String? id}) =>
-      _changeGoal(id, title: title);
+  Future<void> saveGoal(String title, {String? id, GoalPlanning? planning}) =>
+      _changeGoal(id, title: title, planning: planning);
   Future<void> setGoalCompleted(String id, bool completed) =>
       _changeGoal(id, completed: completed);
   Future<void> removeGoal(String id) => _changeGoal(id);
@@ -534,6 +534,7 @@ class PairingRepository {
     String? id, {
     String? title,
     bool? completed,
+    GoalPlanning? planning,
   }) => _serial(() async {
     final state = await _current();
     final session = state.session;
@@ -557,15 +558,22 @@ class PairingRepository {
     }
     GoalDetails? details;
     if (title != null || completed != null) {
+      final options = planning ?? current?.planning ?? defaultGoalPlanning;
+      final due = options.due;
+      if (due != null && (due.year < 1 || due.year > 9999)) {
+        throw const TransportException('La fecha no es válida.');
+      }
       details = GoalDetails.decode(
         utf8.encode(title ?? current!.title),
         completed: completed ?? current?.completed ?? false,
+        planning: options,
       );
       if (details == null) {
         throw const TransportException('Escribe un título de hasta 120 bytes.');
       }
       if (details.title == current?.title &&
-          details.completed == current?.completed) {
+          details.completed == current?.completed &&
+          details.planning == current?.planning) {
         return;
       }
     }

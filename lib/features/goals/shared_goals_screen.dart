@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/onlytwo_localization.dart';
@@ -7,6 +5,7 @@ import '../../core/l10n/onlytwo_localization.dart';
 import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
+import 'goal_editor.dart';
 import 'shared_goal.dart';
 
 typedef _Goals = ({bool active, List<SharedGoal> goals, int pending});
@@ -35,6 +34,7 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
     with RelationshipUpdates<SharedGoalsScreen> {
   late Future<_Goals>? _goals = widget.repository?.loadGoals();
   bool _busy = false;
+  bool _wishes = false;
 
   @override
   void initState() {
@@ -54,12 +54,13 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
     }
   }
 
-  Future<void> _change(Future<void> Function(PairingRepository) action) async {
-    if (_busy) return;
+  Future<bool> _change(Future<void> Function(PairingRepository) action) async {
+    if (_busy) return false;
     setState(() => _busy = true);
     try {
       await action(widget.repository!);
       if (mounted) await _refresh();
+      return true;
     } on TransportException catch (error) {
       _error(error.message);
     } catch (_) {
@@ -67,6 +68,7 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    return false;
   }
 
   void _error(String message) {
@@ -77,45 +79,19 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
   }
 
   Future<void> _edit([SharedGoal? goal]) async {
-    var title = goal?.details.title ?? '';
-    final result = await showDialog<String>(
+    final result = await showDialog<GoalDraft>(
       context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) {
-          final bytes = utf8.encode(title.trim()).length;
-          return AlertDialog(
-            scrollable: true,
-            title: Text(goal == null ? 'Nueva meta' : 'Editar meta'),
-            content: TextFormField(
-              initialValue: title,
-              decoration: InputDecoration(
-                labelText: tr(context, 'Título'),
-                counterText: '$bytes / $maxGoalTitleBytes bytes',
-                errorText: bytes > maxGoalTitleBytes
-                    ? 'El título es demasiado largo.'
-                    : null,
-              ),
-              onChanged: (value) => update(() => title = value),
-            ),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(context),
-                child: const CopyText('Cancelar'),
-              ),
-              FilledButton(
-                onPressed: bytes == 0 || bytes > maxGoalTitleBytes
-                    ? null
-                    : () => Navigator.pop(context, title),
-                child: const CopyText('Guardar'),
-              ),
-            ],
-          );
-        },
+      builder: (context) => GoalEditor(goal: goal, wish: _wishes),
+    );
+    if (!mounted || result == null) return;
+    final saved = await _change(
+      (repository) => repository.saveGoal(
+        result.title,
+        id: goal?.id,
+        planning: result.planning,
       ),
     );
-    if (mounted && result != null) {
-      await _change((repository) => repository.saveGoal(result, id: goal?.id));
-    }
+    if (mounted && saved) setState(() => _wishes = result.planning.wish);
   }
 
   Future<void> _delete(SharedGoal goal) async {
@@ -142,14 +118,23 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
   }
 
   Widget _list(List<SharedGoal> goals, {bool editable = false}) {
-    final pending = goals.where((goal) => !goal.details.completed);
-    final completed = goals.where((goal) => goal.details.completed);
+    final visible = widget.repository == null
+        ? goals
+        : goals.where((goal) => goal.details.planning.wish == _wishes).toList();
+    final pending = visible.where((goal) => !goal.details.completed);
+    final completed = visible.where((goal) => goal.details.completed);
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
-        if (goals.isEmpty)
-          const Center(child: CopyText('Todavía no hay metas.')),
+        if (!_wishes && widget.repository != null && visible.isNotEmpty)
+          _progress(completed.length, visible.length),
+        if (visible.isEmpty)
+          Center(
+            child: CopyText(
+              _wishes ? 'Todavía no hay deseos.' : 'Todavía no hay metas.',
+            ),
+          ),
         if (pending.isNotEmpty) const ListTile(title: CopyText('Pendientes')),
         for (final goal in pending) _tile(goal, editable),
         if (completed.isNotEmpty)
@@ -157,6 +142,44 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
         for (final goal in completed) _tile(goal, editable),
       ],
     );
+  }
+
+  Widget _progress(int completed, int total) {
+    final fraction = completed / total;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            const CopyText('Nuestro progreso'),
+            Text(
+              tr(context, '{hechas} de {total} metas', {
+                'hechas': completed,
+                'total': total,
+              }),
+            ),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: fraction),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget? _details(GoalPlanning planning) {
+    final due = planning.due;
+    final labels = [
+      if (planning.wish && widget.repository == null) tr(context, 'Deseo'),
+      if (planning.category != GoalCategory.none)
+        tr(context, planning.category.label),
+      if (planning.highPriority) tr(context, 'Alta prioridad'),
+      if (due != null)
+        tr(context, 'Fecha límite: {fecha}', {
+          'fecha': MaterialLocalizations.of(context).formatCompactDate(due),
+        }),
+    ];
+    return labels.isEmpty ? null : Text(labels.join(' · '));
   }
 
   Widget _tile(SharedGoal goal, bool editable) => Card(
@@ -175,6 +198,7 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
                   : Icons.flag_outlined,
             ),
       title: Text(goal.details.title),
+      subtitle: _details(goal.details.planning),
       trailing: editable
           ? PopupMenuButton<bool>(
               tooltip: tr(context, 'Opciones de la meta'),
@@ -235,7 +259,9 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
                         FilledButton.icon(
                           onPressed: _busy ? null : () => _edit(),
                           icon: const Icon(Icons.add),
-                          label: const CopyText('Nueva meta'),
+                          label: CopyText(
+                            _wishes ? 'Nuevo deseo' : 'Nueva meta',
+                          ),
                         ),
                         if (state.pending > 0) ...[
                           Text(
@@ -259,6 +285,21 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
                         ],
                       ],
                     ),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      ChoiceChip(
+                        label: const CopyText('Metas'),
+                        selected: !_wishes,
+                        onSelected: (_) => setState(() => _wishes = false),
+                      ),
+                      ChoiceChip(
+                        label: const CopyText('Lista de deseos'),
+                        selected: _wishes,
+                        onSelected: (_) => setState(() => _wishes = true),
+                      ),
+                    ],
                   ),
                   Expanded(
                     child: RefreshIndicator(
