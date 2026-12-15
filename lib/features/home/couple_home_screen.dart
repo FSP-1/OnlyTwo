@@ -24,6 +24,7 @@ class CoupleHomeScreen extends StatefulWidget {
     this.onAlbum,
     this.onJournal,
     this.onGoals,
+    this.onActivities,
     this.onTimeline,
     this.clock = DateTime.now,
   });
@@ -36,6 +37,7 @@ class CoupleHomeScreen extends StatefulWidget {
   final VoidCallback? onAlbum;
   final VoidCallback? onJournal;
   final VoidCallback? onGoals;
+  final VoidCallback? onActivities;
   final VoidCallback? onTimeline;
   final DateTime Function() clock;
 
@@ -323,6 +325,17 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                         title: 'Metas',
                         detail: 'Vuestra lista de deseos',
                         onTap: widget.onGoals!,
+                      ),
+                    ),
+                  if (active && widget.onActivities != null)
+                    SizedBox(
+                      width: width,
+                      child: _Shortcut(
+                        icon: Icons.forum_outlined,
+                        retroGlyph: RetroGlyph.chat,
+                        title: 'Preguntas y actividades',
+                        detail: 'Ideas para hacer juntos',
+                        onTap: widget.onActivities!,
                       ),
                     ),
                   if (active && widget.onTimeline != null)

@@ -8,9 +8,15 @@ import 'shared_goal.dart';
 typedef GoalDraft = ({String title, GoalPlanning planning});
 
 class GoalEditor extends StatefulWidget {
-  const GoalEditor({super.key, this.goal, required this.wish});
+  const GoalEditor({
+    super.key,
+    this.goal,
+    required this.wish,
+    this.initialTitle = '',
+  });
 
   final SharedGoal? goal;
+  final String initialTitle;
   final bool wish;
 
   @override
@@ -18,7 +24,7 @@ class GoalEditor extends StatefulWidget {
 }
 
 class _GoalEditorState extends State<GoalEditor> {
-  late String _title = widget.goal?.details.title ?? '';
+  late String _title = widget.goal?.details.title ?? widget.initialTitle;
   late final GoalPlanning _initial =
       widget.goal?.details.planning ?? defaultGoalPlanning;
   late GoalCategory _category = _initial.category;

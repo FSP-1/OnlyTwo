@@ -48,6 +48,7 @@ class JournalReadingPage extends StatelessWidget {
                 .formatFullDate(entry.note.entryDate),
             style: Theme.of(context).textTheme.labelLarge,
           ),
+          if (entry.localOnly) const CopyText('Solo en este móvil'),
           const SizedBox(height: 8),
           Text(
             journalTitle(context, entry.note),

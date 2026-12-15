@@ -149,18 +149,31 @@ class JournalNote {
 }
 
 class JournalEntry {
-  const JournalEntry(this.id, this.note, {required this.incoming});
+  const JournalEntry(
+    this.id,
+    this.note, {
+    required this.incoming,
+    this.localOnly = false,
+  });
 
   final String id;
   final JournalNote note;
   final bool incoming;
+  final bool localOnly;
+
+  static int newestFirst(JournalEntry a, JournalEntry b) {
+    final date = b.note.entryDate.compareTo(a.note.entryDate);
+    if (date != 0) return date;
+    final created = b.note.createdSeconds.compareTo(a.note.createdSeconds);
+    return created == 0 ? a.id.compareTo(b.id) : created;
+  }
 
   List<Object> encode() => [
     id,
     note.createdSeconds,
     note.extended ? base64Encode(note.payload()) : note.text,
     incoming,
-    if (note.extended) true,
+    if (localOnly) ...[note.extended, 'private'] else if (note.extended) true,
   ];
 
   factory JournalEntry.decode(Object? stored) {
@@ -180,6 +193,25 @@ class JournalEntry {
         extended: true,
       );
       if (note != null) return JournalEntry(id, note, incoming: incoming);
+    }
+    if (stored case [
+      String id,
+      int seconds,
+      String content,
+      false,
+      bool extended,
+      'private',
+    ]) {
+      final note = extended
+          ? JournalNote.decodePayload(
+              seconds,
+              base64Decode(content),
+              extended: true,
+            )
+          : JournalNote.decode(seconds, utf8.encode(content));
+      if (note != null) {
+        return JournalEntry(id, note, incoming: false, localOnly: true);
+      }
     }
     throw const FormatException('Invalid journal entry');
   }

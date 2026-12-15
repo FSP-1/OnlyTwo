@@ -1,21 +1,37 @@
 # OnlyTwo
 
-OnlyTwo es un espacio privado para dos personas en Android. Funciona sin cuentas en la nube ni servidores propios. La pareja puede intercambiar mensajes cifrados y compartir estados, citas, recuerdos, entradas y metas.
+OnlyTwo es un espacio privado para dos personas en Android. Funciona sin cuentas en la nube ni servidores propios. Los móviles se vinculan directamente y conservan sus datos en el dispositivo.
+
+Versión de desarrollo **1.1.0+2**. La [guía de la fase 2](specs/phase-2.md) recoge los incrementos de la 1.1 y el orden de las siguientes funcionalidades.
 
 ## Cómo funciona
 
-1. Cada persona crea su perfil local con nombre, fecha de nacimiento y una foto opcional. El tutorial muestra cómo vincular los móviles.
-2. En **Nosotros**, una persona crea la invitación y la otra la pega en su móvil. Intercambian una respuesta, comparan el código por un canal de confianza y se envían las confirmaciones.
-3. Tras vincularse, pueden elegir Bluetooth o Wi-Fi Direct para intercambiar cambios. La compilación de depuración también permite probar SMS cifrados. Los cambios pendientes se conservan localmente hasta que puedan enviarse.
+1. Cada persona crea su perfil local con nombre, fecha de nacimiento y una foto opcional. El tutorial explica cómo vincular los móviles.
+2. En **Nosotros**, una persona crea la invitación y la otra la pega en su móvil. Intercambian una respuesta, comparan el código por un canal de confianza y se envían las confirmaciones. La fecha de inicio de la relación se edita por separado y figura como aniversario en el calendario.
+3. En **Chat**, la pareja elige Bluetooth o Wi-Fi Direct. Los cambios se guardan en la cola y ambos móviles los intercambian por turnos. El móvil que creó la invitación envía su lote primero. Los cambios pendientes se pueden reintentar tras una desconexión.
 4. Mientras haya cambios pendientes y una sesión apta, la actividad en la app habilita intentos automáticos cada 3 segundos. Tras 10 segundos de inactividad se detienen.
-5. En **Ajustes** se pueden editar el perfil, el idioma y la apariencia o crear una copia de seguridad local cifrada. Al desvincularse, el historial disponible queda archivado en el dispositivo.
+5. En **Ajustes** se pueden editar el perfil, el idioma y la apariencia o crear una copia local cifrada. Al desvincularse, el historial disponible queda archivado en el dispositivo.
+
+La compilación de depuración también permite probar SMS cifrados. Un mensaje o un acuse puede tener coste. Las fotos y los álbumes compartidos se intercambian por Bluetooth o Wi-Fi Direct. Para usar los nuevos formatos compartidos de la 1.1, ambos móviles deben estar actualizados.
+
+## Qué puedes hacer
+
+| Sección | Funciones disponibles |
+| --- | --- |
+| Inicio | Consultar los estados de ambos, guardar una nota de estado y enviar gestos como un abrazo. |
+| Preguntas y actividades | Abrir la pregunta del día u otra propuesta sin conexión. Escribir la respuesta en el diario o llevar una actividad a Metas. |
+| Diario | Leer entradas por mes y autor, editar el título y la fecha y enlazar una foto de Recuerdos. Las respuestas privadas se quedan en el móvil, incluso al archivar el vínculo, y se excluyen de la sincronización, de la línea del tiempo y de las exportaciones. |
+| Calendario | Consultar las vistas Mes, Semana, Día y Agenda, compartir citas y configurar recordatorios locales en Android. |
+| Metas | Separar metas y deseos, ver el progreso y añadir categoría, prioridad o fecha límite. |
+| Recuerdos | Importar varias fotos desde el móvil, compartir álbumes y abrir las fotos en un visor ampliable. Los favoritos se guardan en cada móvil. |
+| Línea del tiempo | Recorrer los hitos y los recuerdos de la relación en vista vertical u horizontal, con filtros. |
 
 ## Stack
 
 | Capa | Implementación |
 | --- | --- |
-| App | Flutter y Dart, interfaz Material, tema retro con `nes_ui` |
-| Android | Kotlin y canales de plataforma de Flutter para SMS, Bluetooth y Wi-Fi Direct |
+| App | Flutter y Dart, interfaz Material y estilos Predeterminado, Retro con `nes_ui` y Soft UI |
+| Android | Kotlin y canales de plataforma para SMS, Bluetooth, Wi-Fi Direct, el selector de fotos y los recordatorios locales |
 | Datos | Almacenamiento local protegido mediante `flutter_secure_storage` |
 | Vinculación y cifrado | Ed25519 para firmas, X25519 y HKDF-SHA-256 para derivar claves, AES-256-GCM para cifrar |
 | Copias de seguridad | Archivo local cifrado, con una clave derivada de la contraseña mediante PBKDF2-HMAC-SHA-256 |
@@ -28,8 +44,9 @@ flowchart TD
     Start["Primera apertura"] --> Profile["Perfil local y tutorial"]
     Profile --> Link["Vinculación mutua verificada"]
     Link --> Features["Chat y funciones compartidas"]
-    Features --> Queue["Cambios guardados en la cola local"]
-    Queue --> Transport["Transporte elegido disponible"]
+    Features --> Queue["Cambios compartidos en la cola local"]
+    Features --> Private["Respuestas privadas en este móvil"]
+    Queue --> Transport["Bluetooth, Wi-Fi Direct o SMS según el contenido"]
     Transport <-->|Intercambio cifrado y acuses| Partner["Móvil de la pareja"]
     Link --> Close["Desvinculación"]
     Close --> Archive["Historial local archivado"]
@@ -63,7 +80,7 @@ sequenceDiagram
 
 ## Ejecutar y compilar en Android
 
-Con Flutter, el SDK de Android y JDK 17 configurados:
+Necesitas Flutter, el SDK de Android y JDK 17. Los siguientes comandos instalan las dependencias, ejecutan la app y generan el APK de depuración.
 
 ```powershell
 flutter pub get
@@ -71,8 +88,12 @@ flutter run
 flutter build apk --debug
 ```
 
-El APK para pruebas internas se genera en `build/app/outputs/flutter-apk/app-debug.apk`. La referencia de código de la entrega es el tag anotado `v1.0`, que corresponde a la versión de app `1.0.0+1`. Usa `git show v1.0` para consultar la descripción de la entrega.
+El APK para pruebas internas se genera en `build/app/outputs/flutter-apk/app-debug.apk`. El tag anotado `v1.0` corresponde a la entrega anterior, versión de app `1.0.0+1`. Usa `git show v1.0` para consultar la descripción de esa entrega.
 
-Siguen pendientes las pruebas de SMS, Bluetooth y Wi-Fi Direct en ambos sentidos con dos móviles Android reales.
+Siguen pendientes las pruebas de SMS, Bluetooth y Wi-Fi Direct en ambos sentidos con dos Android reales, así como la entrega de recordatorios tras reiniciar un móvil.
 
-[Spec 022](specs/022-release-distribution/spec.md) · [Plan](specs/022-release-distribution/plan.md) · [Tareas](specs/022-release-distribution/tasks.md)
+## Documentación
+
+- [Hoja de ruta](specs/roadmap.md) y [guía de la fase 2](specs/phase-2.md).
+- [Spec 033 · Preguntas y actividades](specs/033-couple-questions-activities/spec.md), [plan](specs/033-couple-questions-activities/plan.md) y [tareas](specs/033-couple-questions-activities/tasks.md).
+- [Spec 022 · Release & Distribution](specs/022-release-distribution/spec.md), [plan](specs/022-release-distribution/plan.md) y [tareas](specs/022-release-distribution/tasks.md).

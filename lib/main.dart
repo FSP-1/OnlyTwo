@@ -12,6 +12,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'core/l10n/onlytwo_localization.dart';
 import 'core/notifications/local_notifications.dart';
+import 'features/activities/couple_activities_screen.dart';
 import 'features/album/shared_album_screen.dart';
 import 'features/appearance/appearance_settings.dart';
 import 'features/appearance/onlytwo_theme.dart';
@@ -192,6 +193,12 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
     ),
   );
 
+  Future<void> _openActivities() => Navigator.of(context).push(
+    MaterialPageRoute<void>(
+      builder: (_) => CoupleActivitiesScreen(repository: _pairing),
+    ),
+  );
+
   Future<void> _openGoals() async {
     final useChat = await Navigator.of(context).push(
       MaterialPageRoute<bool>(
@@ -251,6 +258,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
       onAlbum: _openAlbum,
       onJournal: _openJournal,
       onGoals: _openGoals,
+      onActivities: _openActivities,
       onTimeline: _openTimeline,
     ),
     _Section.chat => PrivateChatScreen(

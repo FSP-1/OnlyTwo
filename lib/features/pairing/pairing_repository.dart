@@ -772,10 +772,66 @@ class PairingRepository {
     final state = await _current();
     return (
       active: state.session?.active == true,
-      entries: state.activity.journalEntries(),
+      entries: state.journalEntries,
       pending: state.activity.own.values
           .where((entry) => entry.pending && entry.event.isJournal)
           .length,
+    );
+  });
+
+  Future<void> savePrivateJournalEntry(
+    String text, {
+    String? id,
+    JournalDetails details = defaultJournalDetails,
+  }) => _changePrivateJournal(id, text: text, details: details);
+
+  Future<void> removePrivateJournalEntry(String id) =>
+      _changePrivateJournal(id);
+
+  Future<void> _changePrivateJournal(
+    String? id, {
+    String? text,
+    JournalDetails details = defaultJournalDetails,
+  }) => _serial(() async {
+    final state = await _current();
+    if (state.session?.active != true) {
+      throw const TransportException(
+        'Vincula los móviles para usar el diario.',
+      );
+    }
+    final previous = state.privateJournal
+        .where((entry) => entry.id == id)
+        .firstOrNull;
+    if (id != null && previous == null) {
+      throw const TransportException(
+        'Solo puedes cambiar tus propias entradas.',
+      );
+    }
+    JournalEntry? updated;
+    if (text != null) {
+      final note = JournalNote.decode(
+        previous?.note.createdSeconds ?? _now ~/ 1000,
+        utf8.encode(text.trim()),
+        details: details,
+      );
+      if (note == null) {
+        throw const TransportException(
+          'Revisa el título y el tamaño de la entrada.',
+        );
+      }
+      updated = JournalEntry(
+        id ?? const Uuid().v4(),
+        note,
+        incoming: false,
+        localOnly: true,
+      );
+    }
+    await _write(
+      state.withPrivateJournal([
+        for (final entry in state.privateJournal)
+          if (entry.id != id) entry,
+        ?updated,
+      ]),
     );
   });
 
@@ -1443,7 +1499,7 @@ class PairingRepository {
     albumOrganization: state.visibleAlbumOrganization(
       state.activity.albumPhotos(),
     ),
-    journal: state.activity.journalEntries(),
+    journal: state.journalEntries,
     goals: state.activity.goals(
       ownWinsTie: current.role == PairingRole.inviter,
     ),
@@ -1883,7 +1939,10 @@ class ArchivedRelationship {
           .toList(),
     if (goals.isNotEmpty) 'goals': goals.map((goal) => goal.encode()).toList(),
     if (journal.isNotEmpty)
-      'journal': journal.map((entry) => entry.encode()).toList(),
+      'journal': [
+        for (final entry in journal)
+          if (!portable || !entry.localOnly) entry.encode(),
+      ],
     if (!albumOrganization.isEmpty)
       'albumOrganization': albumOrganization.encode(),
     if (photos.isNotEmpty)
@@ -1916,7 +1975,8 @@ List<RelationshipMilestone> _timeline(
         title: photo.caption.isEmpty ? null : photo.caption,
       ),
     for (final entry in journal)
-      RelationshipMilestone(MilestoneKind.journal, entry.note.entryDate),
+      if (!entry.localOnly)
+        RelationshipMilestone(MilestoneKind.journal, entry.note.entryDate),
   ]..sort(RelationshipMilestone.newestFirst),
 );
 
@@ -1928,6 +1988,7 @@ class _Lifecycle {
     this.messages = const [],
     this.activity = const CoupleActivity(),
     this.albumOrganization = const AlbumOrganization(),
+    this.privateJournal = const [],
   });
 
   factory _Lifecycle.decode(String stored) {
@@ -1950,6 +2011,13 @@ class _Lifecycle {
             ? CoupleActivity.decode(data['activity'])
             : const CoupleActivity(),
         albumOrganization: AlbumOrganization.decode(data['albumOrganization']),
+        privateJournal: switch (data['privateJournal']) {
+          null => const [],
+          List<Object?> items => List.unmodifiable(
+            items.map(JournalEntry.decode).where((entry) => entry.localOnly),
+          ),
+          _ => throw const FormatException('Invalid private journal'),
+        },
         counters: {
           for (final transport in EncryptedTransport.values)
             if (data.containsKey(transport.name))
@@ -1967,6 +2035,12 @@ class _Lifecycle {
   final List<ChatMessage> messages;
   final CoupleActivity activity;
   final AlbumOrganization albumOrganization;
+  final List<JournalEntry> privateJournal;
+
+  List<JournalEntry> get journalEntries => List.unmodifiable(
+    <JournalEntry>[...activity.journalEntries(), ...privateJournal]
+      ..sort(JournalEntry.newestFirst),
+  );
 
   AlbumOrganization visibleAlbumOrganization(List<AlbumPhoto> photos) =>
       AlbumOrganization(
@@ -1989,6 +2063,7 @@ class _Lifecycle {
       archives: archives,
       counters: sameActiveSession ? counters : const {},
       messages: sameActiveSession ? messages : const [],
+      privateJournal: sameActiveSession ? privateJournal : const [],
       activity: sameActiveSession ? activity : const CoupleActivity(),
       albumOrganization: sameActiveSession
           ? albumOrganization
@@ -2003,6 +2078,7 @@ class _Lifecycle {
     messages: messages,
     activity: activity,
     albumOrganization: albumOrganization,
+    privateJournal: privateJournal,
   );
 
   _Lifecycle withCounters(
@@ -2015,6 +2091,7 @@ class _Lifecycle {
     messages: messages,
     activity: activity,
     albumOrganization: albumOrganization,
+    privateJournal: privateJournal,
   );
 
   _Lifecycle withMessages(List<ChatMessage> messages) => _Lifecycle(
@@ -2024,6 +2101,7 @@ class _Lifecycle {
     messages: messages,
     activity: activity,
     albumOrganization: albumOrganization,
+    privateJournal: privateJournal,
   );
 
   _Lifecycle withActivity(CoupleActivity activity) => _Lifecycle(
@@ -2033,6 +2111,7 @@ class _Lifecycle {
     messages: messages,
     activity: activity,
     albumOrganization: albumOrganization,
+    privateJournal: privateJournal,
   );
 
   _Lifecycle withAlbumOrganization(AlbumOrganization organization) =>
@@ -2043,13 +2122,26 @@ class _Lifecycle {
         messages: messages,
         activity: activity,
         albumOrganization: organization,
+        privateJournal: privateJournal,
       );
+
+  _Lifecycle withPrivateJournal(List<JournalEntry> entries) => _Lifecycle(
+    session: session,
+    archives: archives,
+    counters: counters,
+    messages: messages,
+    activity: activity,
+    albumOrganization: albumOrganization,
+    privateJournal: List.unmodifiable(entries),
+  );
 
   String encode() => jsonEncode({
     if (session?.active == true && !activity.isEmpty)
       'activity': activity.encode(),
     if (session?.active == true && !albumOrganization.isEmpty)
       'albumOrganization': albumOrganization.encode(),
+    if (session?.active == true && privateJournal.isNotEmpty)
+      'privateJournal': privateJournal.map((entry) => entry.encode()).toList(),
     'version': 2,
     'session': session?.toJson(),
     if (session?.active == true)

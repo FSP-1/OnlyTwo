@@ -92,22 +92,8 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
     }
   }
 
-  Future<void> _edit([JournalEntry? entry]) async {
-    final repository = widget.repository!;
-    await Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (_) => JournalEditorPage(
-          entry: entry,
-          loadPhotos: () async => (await repository.loadAlbum()).photos,
-          onSave: (draft) => repository.saveJournalEntry(
-            draft.text,
-            id: entry?.id,
-            details: draft.details,
-          ),
-        ),
-      ),
-    );
-  }
+  Future<void> _edit([JournalEntry? entry]) =>
+      JournalEditorPage.open(context, widget.repository!, entry: entry);
 
   Future<AlbumPhoto?> _findPhoto(String id) async {
     final repository = widget.repository;
@@ -139,9 +125,12 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
       context: context,
       builder: (context) => AlertDialog(
         title: const CopyText('¿Borrar la entrada?'),
-        content: const Text(
-          'Se borrará del diario de tu pareja al sincronizar.',
+        content: CopyText(
+          entry.localOnly
+              ? 'Se borrará solo de este móvil.'
+              : 'Se borrará del diario de tu pareja al sincronizar.',
         ),
+
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -155,7 +144,11 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
       ),
     );
     if (!mounted || confirmed != true) return;
-    await _change(() => widget.repository!.removeJournalEntry(entry.id));
+    await _change(
+      () => entry.localOnly
+          ? widget.repository!.removePrivateJournalEntry(entry.id)
+          : widget.repository!.removeJournalEntry(entry.id),
+    );
   }
 
   Widget _entries(List<JournalEntry> entries, {bool editable = false}) {
@@ -169,12 +162,7 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
               },
             )
             .toList()
-          ..sort((a, b) {
-            final date = b.note.entryDate.compareTo(a.note.entryDate);
-            return date == 0
-                ? b.note.createdSeconds.compareTo(a.note.createdSeconds)
-                : date;
-          });
+          ..sort(JournalEntry.newestFirst);
     return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
@@ -187,7 +175,14 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
         final day = entry.note.entryDate;
         final previous = index == 0 ? null : visible[index - 1].note.entryDate;
         final dates = MaterialLocalizations.of(context);
-        final author = tr(context, entry.incoming ? 'Tu pareja' : 'Tú');
+        final author = tr(
+          context,
+          entry.localOnly
+              ? 'Solo en este móvil'
+              : entry.incoming
+              ? 'Tu pareja'
+              : 'Tú',
+        );
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [

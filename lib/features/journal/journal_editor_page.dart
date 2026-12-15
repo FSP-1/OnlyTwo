@@ -14,11 +14,47 @@ class JournalEditorPage extends StatefulWidget {
   const JournalEditorPage({
     super.key,
     this.entry,
+    this.initialTitle = '',
+    this.localOnly = false,
     required this.loadPhotos,
     required this.onSave,
   });
 
   final JournalEntry? entry;
+  final String initialTitle;
+  final bool localOnly;
+
+  static Future<void> open(
+    BuildContext context,
+    PairingRepository repository, {
+    JournalEntry? entry,
+    String initialTitle = '',
+    bool localOnly = false,
+  }) {
+    final saveLocally = entry?.localOnly ?? localOnly;
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => JournalEditorPage(
+          entry: entry,
+          initialTitle: initialTitle,
+          localOnly: saveLocally,
+          loadPhotos: () async => (await repository.loadAlbum()).photos,
+          onSave: (draft) => saveLocally
+              ? repository.savePrivateJournalEntry(
+                  draft.text,
+                  id: entry?.id,
+                  details: draft.details,
+                )
+              : repository.saveJournalEntry(
+                  draft.text,
+                  id: entry?.id,
+                  details: draft.details,
+                ),
+        ),
+      ),
+    );
+  }
+
   final Future<List<AlbumPhoto>> Function() loadPhotos;
   final Future<void> Function(JournalDraft) onSave;
 
@@ -28,7 +64,8 @@ class JournalEditorPage extends StatefulWidget {
 
 class _JournalEditorPageState extends State<JournalEditorPage> {
   late final _initial = widget.entry?.note;
-  late String _title = _initial?.details.title ?? '';
+  late final _initialTitle = _initial?.details.title ?? widget.initialTitle;
+  late String _title = _initialTitle;
   late String _text = _initial?.text ?? '';
   late DateTime _date = _initial?.entryDate ?? DateTime.now();
   late String? _photoId = _initial?.details.photoId;
@@ -40,7 +77,7 @@ class _JournalEditorPageState extends State<JournalEditorPage> {
   String? _error;
 
   bool get _dirty =>
-      _title != (_initial?.details.title ?? '') ||
+      _title != _initialTitle ||
       _text != (_initial?.text ?? '') ||
       _changingDate ||
       _photoId != _initial?.details.photoId;
@@ -198,6 +235,9 @@ class _JournalEditorPageState extends State<JournalEditorPage> {
           child: ListView(
             padding: const EdgeInsets.all(20),
             children: [
+              CopyText(
+                widget.localOnly ? 'Solo en este móvil' : 'Entrada compartida',
+              ),
               if (_error case final message?)
                 CopyText(
                   message,

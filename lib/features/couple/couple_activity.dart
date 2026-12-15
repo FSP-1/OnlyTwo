@@ -694,20 +694,12 @@ class CoupleActivity {
   }
 
   List<JournalEntry> journalEntries() {
-    final entries =
-        [
-          for (final (events, incoming) in [(own, false), (peer, true)])
-            for (final entry in events.values)
-              if (entry.event.journalNote case final note?)
-                JournalEntry(entry.event.target!, note, incoming: incoming),
-        ]..sort((a, b) {
-          final date = b.note.entryDate.compareTo(a.note.entryDate);
-          if (date != 0) return date;
-          final created = b.note.createdSeconds.compareTo(
-            a.note.createdSeconds,
-          );
-          return created == 0 ? a.id.compareTo(b.id) : created;
-        });
+    final entries = [
+      for (final (events, incoming) in [(own, false), (peer, true)])
+        for (final entry in events.values)
+          if (entry.event.journalNote case final note?)
+            JournalEntry(entry.event.target!, note, incoming: incoming),
+    ]..sort(JournalEntry.newestFirst);
     return List.unmodifiable(entries);
   }
 
