@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -11,6 +13,7 @@ import '../pairing/pairing_repository.dart';
 import '../wifi_direct/wifi_direct_screen.dart';
 import 'chat_history.dart';
 import 'chat_message.dart';
+import 'chat_search_button.dart';
 
 class PrivateChatScreen extends StatefulWidget {
   const PrivateChatScreen({
@@ -32,6 +35,28 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
   >
   _chat = _load();
   final _draft = TextEditingController();
+  late StreamSubscription<RelationshipChange> _changes;
+
+  @override
+  void initState() {
+    super.initState();
+    _changes = widget.repository.changes.listen((_) {
+      if (mounted) _reload();
+    });
+  }
+
+  @override
+  void didUpdateWidget(PrivateChatScreen oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.repository != widget.repository) {
+      unawaited(_changes.cancel());
+      _changes = widget.repository.changes.listen((_) {
+        if (mounted) _reload();
+      });
+      _chat = _load();
+    }
+  }
+
   bool _saving = false;
   String? _queueStatus;
 
@@ -44,8 +69,7 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
       await widget.repository.enqueueChatMessage(_draft.text);
       if (!mounted) return;
       _draft.clear();
-      _queueStatus = 'Mensaje guardado en la cola.';
-      _reload();
+      _queueStatus = null;
     } on TransportException catch (error) {
       _queueStatus = error.message;
     } catch (_) {
@@ -61,6 +85,7 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
 
   @override
   void dispose() {
+    unawaited(_changes.cancel());
     _draft.dispose();
     super.dispose();
   }
@@ -115,82 +140,95 @@ class _PrivateChatScreenState extends State<PrivateChatScreen> {
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const CopyText('Chat privado'),
-      actions: const [HelpButton(HelpTopic.chat)],
+      actions: [
+        ChatSearchButton(repository: widget.repository),
+        PopupMenuButton<ChatTransport>(
+          tooltip: tr(context, 'Configurar transporte'),
+          onSelected: _open,
+          itemBuilder: (_) => const [
+            if (kDebugMode)
+              PopupMenuItem(value: ChatTransport.sms, child: Text('SMS')),
+            PopupMenuItem(
+              value: ChatTransport.bluetooth,
+              child: Text('Bluetooth'),
+            ),
+            PopupMenuItem(
+              value: ChatTransport.wifiDirect,
+              child: Text('Wi-Fi Direct'),
+            ),
+          ],
+        ),
+        const HelpButton(HelpTopic.chat),
+      ],
     ),
     body: SafeArea(
       child: FutureBuilder(
         future: _chat,
         builder: (context, snapshot) {
           final chat = snapshot.data;
-          return ListView(
-            padding: const EdgeInsets.all(16),
-            children: [
-              if (snapshot.connectionState == ConnectionState.waiting)
-                const LinearProgressIndicator()
-              else if (snapshot.hasError) ...[
-                const CopyText('No se pudo abrir la conversación.'),
-                OutlinedButton(
-                  onPressed: _reload,
-                  child: const CopyText('Reintentar'),
-                ),
-              ] else if (chat?.active != true)
-                const Text(
-                  'Vincula los móviles en OnlyTwo para iniciar el chat.',
-                )
-              else ...[
-                ChatHistory(
-                  messages: chat!.messages,
-                  activity: chat.activity,
-                  onReaction: (id, reaction) async {
-                    await widget.repository.setChatReaction(id, reaction);
-                    if (mounted) _reload();
-                  },
-                ),
-                const SizedBox(height: 8),
-                TextField(
-                  controller: _draft,
-                  enabled: !_saving,
-                  maxLines: 2,
-                  maxLength: ChatTransport.wifiDirect.maxTextBytes,
-                  autocorrect: false,
-                  enableSuggestions: false,
-                  decoration: InputDecoration(
-                    labelText: tr(context, 'Mensaje para enviar después'),
+          if (snapshot.hasError) {
+            return Center(
+              child: OutlinedButton(
+                onPressed: _reload,
+                child: const CopyText('Reintentar'),
+              ),
+            );
+          }
+          if (chat == null) return const LinearProgressIndicator();
+          if (!chat.active) {
+            return const Padding(
+              padding: EdgeInsets.all(16),
+              child: CopyText(
+                'Vincula los móviles en OnlyTwo para iniciar el chat.',
+              ),
+            );
+          }
+          return Padding(
+            padding: const EdgeInsets.all(12),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: ChatHistory(
+                    messages: chat.messages,
+                    activity: chat.activity,
+                    height: null,
+                    onReaction: widget.repository.setChatReaction,
                   ),
                 ),
-                OutlinedButton(
-                  onPressed: _saving ? null : _queue,
-                  child: const CopyText('Guardar en cola'),
-                ),
                 if (_queueStatus != null)
-                  Semantics(liveRegion: true, child: Text(_queueStatus!)),
-                const SizedBox(height: 16),
-                CopyText(
-                  'Elegir transporte',
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    if (kDebugMode)
-                      OutlinedButton(
-                        onPressed: () => _open(ChatTransport.sms),
-                        child: const Text('SMS'),
+                  Semantics(liveRegion: true, child: CopyText(_queueStatus!)),
+                ValueListenableBuilder(
+                  valueListenable: _draft,
+                  builder: (context, value, _) => Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(
+                        child: TextField(
+                          controller: _draft,
+                          enabled: !_saving,
+                          minLines: 1,
+                          maxLines: 3,
+                          maxLength: ChatTransport.wifiDirect.maxTextBytes,
+                          autocorrect: false,
+                          enableSuggestions: false,
+                          decoration: InputDecoration(
+                            labelText: tr(context, 'Escribe un mensaje…'),
+                          ),
+                        ),
                       ),
-                    OutlinedButton(
-                      onPressed: () => _open(ChatTransport.bluetooth),
-                      child: const Text('Bluetooth'),
-                    ),
-                    OutlinedButton(
-                      onPressed: () => _open(ChatTransport.wifiDirect),
-                      child: const Text('Wi-Fi Direct'),
-                    ),
-                  ],
+                      IconButton(
+                        tooltip: tr(context, 'Enviar mensaje'),
+                        icon: const Icon(Icons.send_outlined),
+                        onPressed: _saving || value.text.trim().isEmpty
+                            ? null
+                            : _queue,
+                      ),
+                    ],
+                  ),
                 ),
               ],
-            ],
+            ),
           );
         },
       ),

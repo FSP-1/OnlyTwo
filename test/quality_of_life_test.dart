@@ -109,11 +109,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Chat'));
     await tester.pumpAndSettle();
-    await tester.scrollUntilVisible(
-      find.text('Wi-Fi Direct'),
-      180,
-      scrollable: find.byType(Scrollable).first,
-    );
+    await tester.tap(find.byTooltip('Configurar transporte'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('Wi-Fi Direct'));
     await tester.pumpAndSettle();
     await tester.pump(const Duration(seconds: 20));

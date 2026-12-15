@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/l10n/onlytwo_localization.dart';
 
 import '../chat/chat_history.dart';
+import '../chat/chat_search_button.dart';
 import '../chat/chat_message.dart';
 import '../chat/private_chat_controller.dart';
 import '../chat/transport_session.dart';
@@ -85,7 +86,10 @@ class _EncryptedSmsScreenState extends State<EncryptedSmsScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      actions: const [HelpButton(HelpTopic.chat)],
+      actions: [
+        if (widget.privateChat) ChatSearchButton(repository: widget.repository),
+        const HelpButton(HelpTopic.chat),
+      ],
       title: CopyText(
         widget.privateChat ? 'Chat · SMS cifrado' : 'SMS cifrado',
       ),

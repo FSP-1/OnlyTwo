@@ -1,4 +1,9 @@
 {
+  "Buscar en el chat": "Search chat",
+  "No hay mensajes que coincidan.": "No matching messages.",
+  "Configurar transporte": "Configure transport",
+  "Escribe un mensaje…": "Write a message…",
+  "Enviar mensaje": "Send message",
   "Inicio": "Home",
   "Chat": "Chat",
   "Nosotros": "Us",
@@ -110,7 +115,7 @@
   "Recibido": "Received",
   "Entregado": "Delivered",
   "Aceptado por el transporte": "Accepted by transport",
-  "Sin confirmación local": "Awaiting local confirmation",
+  "Pendiente": "Pending",
   "Reaccionar": "React",
   "Quitar reacción": "Remove reaction",
   "Me encanta": "Love it",

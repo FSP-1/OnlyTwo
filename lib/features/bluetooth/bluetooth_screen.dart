@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/l10n/onlytwo_localization.dart';
 
 import '../chat/chat_history.dart';
+import '../chat/chat_search_button.dart';
 import '../chat/chat_message.dart';
 import '../chat/private_chat_controller.dart';
 import '../chat/transport_session.dart';
@@ -81,15 +82,17 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      actions: const [HelpButton(HelpTopic.chat)],
+      actions: [
+        if (widget.privateChat) ChatSearchButton(repository: widget.repository),
+        const HelpButton(HelpTopic.chat),
+      ],
       title: CopyText(widget.privateChat ? 'Chat · Bluetooth' : 'Bluetooth'),
     ),
     body: SafeArea(
       child: ListenableBuilder(
         listenable: _model,
-        builder: (context, _) => ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
+        builder: (context, _) {
+          final setup = <Widget>[
             const Text(
               'Empareja los móviles en Ajustes de Android. Activa la recepción '
               'en el otro móvil antes de enviar.',
@@ -136,55 +139,71 @@ class _BluetoothScreenState extends State<BluetoothScreen> {
               onChanged: _model.ready && !_model.busy ? _model.select : null,
             ),
             const SizedBox(height: 8),
-            if (_chat != null) ...[
-              ChatHistory.live(_chat),
-              const SizedBox(height: 8),
-            ],
-            ValueListenableBuilder(
-              valueListenable: _message,
-              builder: (context, value, _) => TextField(
-                controller: _message,
-                enabled: _model.ready && !_model.busy,
-                autocorrect: false,
-                enableSuggestions: false,
-                maxLines: 3,
-                inputFormatters: [LengthLimitingTextInputFormatter(_maxBytes)],
-                decoration: InputDecoration(
-                  labelText: tr(
-                    context,
-                    widget.privateChat ? 'Mensaje' : 'Texto de prueba',
+          ];
+          return ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (widget.privateChat)
+                ExpansionTile(
+                  title: const CopyText('Configurar transporte'),
+                  children: setup,
+                )
+              else
+                ...setup,
+              if (_chat != null) ...[
+                ChatHistory.live(_chat),
+                const SizedBox(height: 8),
+              ],
+              ValueListenableBuilder(
+                valueListenable: _message,
+                builder: (context, value, _) => TextField(
+                  controller: _message,
+                  enabled: _model.ready && !_model.busy,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  maxLines: 3,
+                  inputFormatters: [
+                    LengthLimitingTextInputFormatter(_maxBytes),
+                  ],
+                  decoration: InputDecoration(
+                    labelText: tr(
+                      context,
+                      widget.privateChat ? 'Mensaje' : 'Texto de prueba',
+                    ),
+                    helperText: tr(context, '{n}/{max} caracteres', {
+                      'n': value.text.characters.length,
+                      'max': _maxBytes,
+                    }),
                   ),
-                  helperText: tr(context, '{n}/{max} caracteres', {
-                    'n': value.text.characters.length,
-                    'max': _maxBytes,
-                  }),
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-            FilledButton(
-              onPressed: _model.selected != null && !_model.busy ? _send : null,
-              child: const CopyText('Enviar por Bluetooth'),
-            ),
-            const SizedBox(height: 16),
-            if (widget.privateChat)
-              OutlinedButton(
+              const SizedBox(height: 8),
+              FilledButton(
                 onPressed: _model.selected != null && !_model.busy
-                    ? _model.synchronize
+                    ? _send
                     : null,
-                child: const CopyText('Sincronizar'),
+                child: const CopyText('Enviar por Bluetooth'),
               ),
-            Semantics(
-              liveRegion: true,
-              child: Text(localizedTransportStatus(context, _model.status)),
-            ),
-            const SizedBox(height: 8),
-            if (!widget.privateChat) ...[
-              const CopyText('Último texto autenticado'),
-              SelectableText(_model.received ?? '—'),
+              const SizedBox(height: 16),
+              if (widget.privateChat)
+                OutlinedButton(
+                  onPressed: _model.selected != null && !_model.busy
+                      ? _model.synchronize
+                      : null,
+                  child: const CopyText('Sincronizar'),
+                ),
+              Semantics(
+                liveRegion: true,
+                child: Text(localizedTransportStatus(context, _model.status)),
+              ),
+              const SizedBox(height: 8),
+              if (!widget.privateChat) ...[
+                const CopyText('Último texto autenticado'),
+                SelectableText(_model.received ?? '—'),
+              ],
             ],
-          ],
-        ),
+          );
+        },
       ),
     ),
   );

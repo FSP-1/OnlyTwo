@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/l10n/onlytwo_localization.dart';
 
 import '../chat/chat_history.dart';
+import '../chat/chat_search_button.dart';
 import '../chat/chat_message.dart';
 import '../chat/private_chat_controller.dart';
 import '../chat/transport_session.dart';
@@ -80,7 +81,10 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      actions: const [HelpButton(HelpTopic.chat)],
+      actions: [
+        if (widget.privateChat) ChatSearchButton(repository: widget.repository),
+        const HelpButton(HelpTopic.chat),
+      ],
       title: CopyText(
         widget.privateChat ? 'Chat · Wi-Fi Direct' : 'Wi-Fi Direct',
       ),
@@ -94,42 +98,65 @@ class _WifiDirectScreenState extends State<WifiDirectScreen> {
               !_model.busy &&
               (_model.phase == _Phase.idle ||
                   _model.phase == _Phase.discovering);
+          final setup = <Widget>[
+            const CopyText(
+              'Activa el Wi-Fi. Un móvil crea el grupo y el otro lo busca y se conecta.',
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: _model.busy ? null : _model.settings,
+                  child: const CopyText('Ajustes Wi-Fi'),
+                ),
+                OutlinedButton(
+                  onPressed: canSetUp ? _model.host : null,
+                  child: const CopyText('Crear grupo'),
+                ),
+                OutlinedButton(
+                  onPressed: canSetUp ? _model.discover : null,
+                  child: const CopyText('Buscar móviles'),
+                ),
+                if (widget.session == null &&
+                    _model.phase != _Phase.idle &&
+                    (!widget.privateChat || _model.phase != _Phase.ready))
+                  OutlinedButton(
+                    onPressed: _model.busy ? null : _model.disconnect,
+                    child: const CopyText('Desconectar'),
+                  ),
+              ],
+            ),
+          ];
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
-              const Text(
-                'Activa el Wi-Fi. Un móvil crea el grupo y el otro lo busca '
-                'y se conecta.',
-              ),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton(
-                    onPressed: _model.busy ? null : _model.settings,
-                    child: const CopyText('Ajustes Wi-Fi'),
-                  ),
-                  OutlinedButton(
-                    onPressed: canSetUp ? _model.host : null,
-                    child: const CopyText('Crear grupo'),
-                  ),
-                  OutlinedButton(
-                    onPressed: canSetUp ? _model.discover : null,
-                    child: const CopyText('Buscar móviles'),
-                  ),
-                  if (widget.session == null && _model.phase != _Phase.idle)
-                    OutlinedButton(
-                      onPressed: _model.busy ? null : _model.disconnect,
-                      child: const CopyText('Desconectar'),
-                    ),
-                  if (widget.privateChat && _model.phase == _Phase.ready)
+              if (!widget.privateChat)
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: setup,
+                )
+              else if (_model.phase != _Phase.ready)
+                ExpansionTile(
+                  title: const CopyText('Configurar transporte'),
+                  children: setup,
+                ),
+              if (widget.privateChat && _model.phase == _Phase.ready)
+                Wrap(
+                  spacing: 8,
+                  children: [
                     OutlinedButton(
                       onPressed: _model.busy ? null : _model.synchronize,
                       child: const CopyText('Sincronizar'),
                     ),
-                ],
-              ),
+                    if (widget.session == null)
+                      OutlinedButton(
+                        onPressed: _model.busy ? null : _model.disconnect,
+                        child: const CopyText('Desconectar'),
+                      ),
+                  ],
+                ),
               if (_model.phase == _Phase.discovering) ...[
                 const SizedBox(height: 16),
                 DropdownButton<String>(

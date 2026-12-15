@@ -203,16 +203,49 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Guardado sin radio');
-      await tester.tap(find.text('Guardar en cola'));
+      await tester.pump();
+      await tester.tap(find.byTooltip('Enviar mensaje'));
       await tester.pumpAndSettle();
       expect(calls, isEmpty);
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        isEmpty,
+      );
       expect(find.text('Guardado sin radio'), findsOneWidget);
 
+      await tester.tap(find.byTooltip('Buscar en el chat'));
+      await tester.pumpAndSettle();
+      final search = find.widgetWithText(TextField, 'Buscar en el chat');
+      await tester.enterText(search, 'SIN RADIO');
+      await tester.pumpAndSettle();
+      expect(find.text('No hay mensajes que coincidan.'), findsNothing);
+      expect(find.byKey(const ValueKey('chat-search-results')), findsOneWidget);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('chat-search-results')),
+          matching: find.text('Guardado sin radio'),
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(search, 'Sin coincidencia');
+      await tester.pumpAndSettle();
+      expect(find.text('No hay mensajes que coincidan.'), findsOneWidget);
+      await tester.tap(find.byTooltip('Cerrar'));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byTooltip('Configurar transporte'));
+      await tester.pumpAndSettle();
       final transport = find.text('Wi-Fi Direct');
-      await tester.ensureVisible(transport);
       await tester.tap(transport);
       await tester.pumpAndSettle();
+      expect(find.text('Ajustes Wi-Fi'), findsNothing);
+      await tester.tap(find.text('Configurar transporte'));
+      await tester.pumpAndSettle();
+      expect(find.text('Ajustes Wi-Fi'), findsOneWidget);
       await event('state', {'phase': 'ready', 'status': 'Listo'});
+      expect(find.text('Ajustes Wi-Fi'), findsNothing);
+      expect(find.text('Crear grupo'), findsNothing);
+      expect(find.text('Buscar móviles'), findsNothing);
       final sync = find.text('Sincronizar');
       await tester.ensureVisible(sync);
       await tester.tap(sync);
@@ -250,6 +283,9 @@ void main() {
       final bubble = find.text('Guardado sin radio');
       if (bubble.evaluate().isNotEmpty) await tester.ensureVisible(bubble);
       expect(find.textContaining('Entregado'), findsOneWidget);
+      await event('state', {'phase': 'idle', 'status': 'Conexión cerrada'});
+      expect(find.text('Configurar transporte'), findsOneWidget);
+      expect(find.text('Ajustes Wi-Fi'), findsNothing);
     },
   );
 }

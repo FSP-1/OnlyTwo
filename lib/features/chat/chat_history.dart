@@ -118,7 +118,7 @@ class _Bubble extends StatelessWidget {
     );
     final status = switch (message.state) {
       ChatMessageState.received => 'Recibido',
-      ChatMessageState.unconfirmed => 'Sin confirmación local',
+      ChatMessageState.unconfirmed => 'Pendiente',
       ChatMessageState.submitted => 'Aceptado por el transporte',
       ChatMessageState.delivered => 'Entregado',
     };
