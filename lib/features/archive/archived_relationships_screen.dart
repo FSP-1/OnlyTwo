@@ -174,7 +174,10 @@ class _ArchivedRelationshipScreen extends StatelessWidget {
             context,
             'Diario archivado',
             Icons.menu_book_outlined,
-            (_) => CoupleJournalScreen.archived(entries: archive.journal),
+            (_) => CoupleJournalScreen.archived(
+              entries: archive.journal,
+              photos: archive.photos,
+            ),
           ),
         if (archive.goals.isNotEmpty)
           _section(

@@ -717,12 +717,19 @@ class PairingRepository {
     );
   });
 
-  Future<void> saveJournalEntry(String text, {String? id}) =>
-      _changeJournal(id, text);
+  Future<void> saveJournalEntry(
+    String text, {
+    String? id,
+    JournalDetails? details,
+  }) => _changeJournal(id, text, details: details);
 
   Future<void> removeJournalEntry(String id) => _changeJournal(id, null);
 
-  Future<void> _changeJournal(String? id, String? text) => _serial(() async {
+  Future<void> _changeJournal(
+    String? id,
+    String? text, {
+    JournalDetails? details,
+  }) => _serial(() async {
     final state = await _current();
     if (state.session?.active != true) {
       throw const TransportException(
@@ -744,16 +751,30 @@ class PairingRepository {
     }
     JournalNote? note;
     if (text != null) {
+      final current = previous?.journalNote;
+      final fields = details ?? current?.details ?? defaultJournalDetails;
+      final photo = fields.photoId;
+      if (photo != null &&
+          photo != current?.details.photoId &&
+          state.activity.albumPhoto(photo, incoming: false) == null &&
+          state.activity.albumPhoto(photo, incoming: true) == null) {
+        throw const TransportException('La foto ya no está disponible.');
+      }
       note = JournalNote.decode(
         previous?.journalNote?.createdSeconds ?? _now ~/ 1000,
         utf8.encode(text.trim()),
+        details: fields,
       );
       if (note == null) {
-        throw const TransportException(
-          'Escribe una entrada de hasta 440 bytes.',
+        throw TransportException(
+          fields == defaultJournalDetails
+              ? 'Escribe una entrada de hasta 440 bytes.'
+              : 'Revisa el título y el tamaño de la entrada.',
         );
       }
-      if (note.text == previous?.journalNote?.text) return;
+      if (note.text == current?.text && note.details == current?.details) {
+        return;
+      }
     }
     final event = CoupleEvent.journal(
       id: const Uuid().v4(),
@@ -1773,10 +1794,7 @@ List<RelationshipMilestone> _timeline(
         title: photo.caption.isEmpty ? null : photo.caption,
       ),
     for (final entry in journal)
-      RelationshipMilestone(
-        MilestoneKind.journal,
-        entry.note.createdAt.toLocal(),
-      ),
+      RelationshipMilestone(MilestoneKind.journal, entry.note.entryDate),
   ]..sort(RelationshipMilestone.newestFirst),
 );
 

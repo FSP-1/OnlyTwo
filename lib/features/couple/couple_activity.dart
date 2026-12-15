@@ -119,6 +119,7 @@ class CoupleEvent {
   static const _goalType = 7;
   static const _profilePartType = 8;
   static const _plannedGoalType = 9;
+  static const _detailedJournalType = 10;
   static const _headerLength = 23;
   static const _uuidLength = 16;
 
@@ -240,17 +241,22 @@ class CoupleEvent {
           target: Uuid.unparse(bytes, offset: _headerLength),
           goalDetails: goal,
         );
-      case _journalType
+      case _journalType || _detailedJournalType
           when bytes.length >= _headerLength + _uuidLength &&
               _isUuid(bytes, _headerLength):
         final offset = _headerLength + _uuidLength;
+        final extended = bytes[17] == _detailedJournalType;
         JournalNote? note;
         if (value == 1 && bytes.length > offset + 4) {
           final seconds = ByteData.sublistView(Uint8List.fromList(bytes))
               .getUint32(offset);
-          note = JournalNote.decode(seconds, bytes.sublist(offset + 4));
+          note = JournalNote.decodePayload(
+            seconds,
+            bytes.sublist(offset + 4),
+            extended: extended,
+          );
           if (note == null) return null;
-        } else if (value != 0 || bytes.length != offset) {
+        } else if (extended || value != 0 || bytes.length != offset) {
           return null;
         }
         return CoupleEvent.journal(
@@ -298,7 +304,7 @@ class CoupleEvent {
     final note = journalNote;
     final goal = goalDetails;
     final goalPayload = goal?.encodePayload() ?? const <int>[];
-    final text = note == null ? const <int>[] : utf8.encode(note.text);
+    final journalPayload = note?.payload() ?? const <int>[];
     final title = calendar == null
         ? const <int>[]
         : utf8.encode(calendar.title);
@@ -307,7 +313,7 @@ class CoupleEvent {
       dataOffset +
           (calendar == null ? 0 : 4 + title.length) +
           (part == null ? 0 : 1 + part.bytes.length) +
-          (note == null ? 0 : 4 + text.length) +
+          (note == null ? 0 : 4 + journalPayload.length) +
           goalPayload.length,
     );
     bytes.setRange(0, _uuidLength, Uuid.parse(id));
@@ -315,7 +321,7 @@ class CoupleEvent {
     bytes[17] = isGoal
         ? (goal?.hasPlanning == true ? _plannedGoalType : _goalType)
         : isJournal
-        ? _journalType
+        ? (note?.extended == true ? _detailedJournalType : _journalType)
         : isAlbum
         ? (isProfile
               ? _profilePartType
@@ -342,7 +348,7 @@ class CoupleEvent {
     }
     if (note != null) {
       numbers.setUint32(dataOffset, note.createdSeconds);
-      bytes.setRange(dataOffset + 4, bytes.length, text);
+      bytes.setRange(dataOffset + 4, bytes.length, journalPayload);
     }
     if (part != null) {
       bytes[dataOffset] = part.total;
@@ -480,8 +486,12 @@ class CoupleActivity {
               if (entry.event.journalNote case final note?)
                 JournalEntry(entry.event.target!, note, incoming: incoming),
         ]..sort((a, b) {
-          final date = b.note.createdSeconds.compareTo(a.note.createdSeconds);
-          return date == 0 ? a.id.compareTo(b.id) : date;
+          final date = b.note.entryDate.compareTo(a.note.entryDate);
+          if (date != 0) return date;
+          final created = b.note.createdSeconds.compareTo(
+            a.note.createdSeconds,
+          );
+          return created == 0 ? a.id.compareTo(b.id) : created;
         });
     return List.unmodifiable(entries);
   }

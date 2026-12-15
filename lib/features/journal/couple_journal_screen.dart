@@ -1,13 +1,23 @@
-import 'dart:convert';
-
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/onlytwo_localization.dart';
 
+import '../album/album_photo.dart';
 import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
+import 'journal_editor_page.dart';
 import 'journal_entry.dart';
+import 'journal_reading_page.dart';
+
+enum _AuthorFilter {
+  all('Todas'),
+  own('Mis entradas'),
+  partner('Mi pareja');
+
+  const _AuthorFilter(this.label);
+  final String label;
+}
 
 typedef _Journal = ({bool active, List<JournalEntry> entries, int pending});
 
@@ -16,18 +26,22 @@ class CoupleJournalScreen extends StatefulWidget {
     super.key,
     required PairingRepository this.repository,
     this.automaticSync = false,
-  }) : archivedEntries = const [];
+  }) : archivedEntries = const [],
+       archivedPhotos = const [];
 
   const CoupleJournalScreen.archived({
     super.key,
     required List<JournalEntry> entries,
+    List<AlbumPhoto> photos = const [],
   }) : repository = null,
        automaticSync = false,
-       archivedEntries = entries;
+       archivedEntries = entries,
+       archivedPhotos = photos;
 
   final PairingRepository? repository;
   final bool automaticSync;
   final List<JournalEntry> archivedEntries;
+  final List<AlbumPhoto> archivedPhotos;
 
   @override
   State<CoupleJournalScreen> createState() => _CoupleJournalScreenState();
@@ -37,6 +51,7 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
     with RelationshipUpdates<CoupleJournalScreen> {
   late Future<_Journal>? _journal = widget.repository?.loadJournal();
   bool _busy = false;
+  _AuthorFilter _filter = _AuthorFilter.all;
 
   @override
   void initState() {
@@ -78,14 +93,45 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
   }
 
   Future<void> _edit([JournalEntry? entry]) async {
-    final text = await showDialog<String>(
-      context: context,
-      builder: (_) => _JournalEditor(entry: entry),
+    final repository = widget.repository!;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => JournalEditorPage(
+          entry: entry,
+          loadPhotos: () async => (await repository.loadAlbum()).photos,
+          onSave: (draft) => repository.saveJournalEntry(
+            draft.text,
+            id: entry?.id,
+            details: draft.details,
+          ),
+        ),
+      ),
     );
-    if (!mounted || text == null) return;
-    await _change(
-      () => widget.repository!.saveJournalEntry(text, id: entry?.id),
+  }
+
+  Future<AlbumPhoto?> _findPhoto(String id) async {
+    final repository = widget.repository;
+    final photos = repository == null
+        ? widget.archivedPhotos
+        : (await repository.loadAlbum()).photos;
+    return photos.where((photo) => photo.id == id).firstOrNull;
+  }
+
+  Future<void> _read(JournalEntry entry, {required bool editable}) async {
+    final id = entry.note.details.photoId;
+    final photo = id == null ? null : _findPhoto(id);
+    final action = await Navigator.of(context).push<JournalReadingAction>(
+      MaterialPageRoute(
+        builder: (_) => JournalReadingPage(
+          entry: entry,
+          photo: photo,
+          editable: editable && !entry.incoming,
+        ),
+      ),
     );
+    if (!mounted) return;
+    if (action == JournalReadingAction.edit) await _edit(entry);
+    if (action == JournalReadingAction.delete) await _remove(entry);
   }
 
   Future<void> _remove(JournalEntry entry) async {
@@ -113,55 +159,71 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
   }
 
   Widget _entries(List<JournalEntry> entries, {bool editable = false}) {
+    final visible =
+        entries
+            .where(
+              (entry) => switch (_filter) {
+                _AuthorFilter.all => true,
+                _AuthorFilter.own => !entry.incoming,
+                _AuthorFilter.partner => entry.incoming,
+              },
+            )
+            .toList()
+          ..sort((a, b) {
+            final date = b.note.entryDate.compareTo(a.note.entryDate);
+            return date == 0
+                ? b.note.createdSeconds.compareTo(a.note.createdSeconds)
+                : date;
+          });
     return ListView.builder(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
-      itemCount: entries.isEmpty ? 1 : entries.length,
+      itemCount: visible.isEmpty ? 1 : visible.length,
       itemBuilder: (context, index) {
-        if (entries.isEmpty) {
+        if (visible.isEmpty) {
           return const Center(child: CopyText('Todavía no hay entradas.'));
         }
-        final entry = entries[index];
-        final date = MaterialLocalizations.of(context)
-            .formatCompactDate(entry.note.createdAt);
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
+        final entry = visible[index];
+        final day = entry.note.entryDate;
+        final previous = index == 0 ? null : visible[index - 1].note.entryDate;
+        final dates = MaterialLocalizations.of(context);
+        final author = tr(context, entry.incoming ? 'Tu pareja' : 'Tú');
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (previous == null ||
+                previous.year != day.year ||
+                previous.month != day.month)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                child: Text(
+                  dates.formatMonthYear(day),
+                  style: Theme.of(context).textTheme.titleMedium,
+                ),
+              ),
+            Card(
+              child: ListTile(
+                onTap: () => _read(entry, editable: editable),
+                title: Text(journalTitle(context, entry.note)),
+                subtitle: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Text(
-                        '${entry.incoming ? 'Tu pareja' : 'Tú'} · $date',
-                      ),
+                    Text('$author · ${dates.formatCompactDate(day)}'),
+                    Text(
+                      entry.note.text,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    if (editable && !entry.incoming)
-                      PopupMenuButton<bool>(
-                        tooltip: tr(context, 'Opciones de la entrada'),
-                        onSelected: (remove) async {
-                          if (remove) {
-                            await _remove(entry);
-                          } else {
-                            await _edit(entry);
-                          }
-                        },
-                        itemBuilder: (_) => const [
-                          PopupMenuItem(
-                            value: false,
-                            child: CopyText('Editar'),
-                          ),
-                          PopupMenuItem(value: true, child: CopyText('Borrar')),
-                        ],
-                      ),
                   ],
                 ),
-                const SizedBox(height: 8),
-                SelectableText(entry.note.text),
-              ],
+                trailing: Icon(
+                  entry.note.details.photoId == null
+                      ? Icons.chevron_right
+                      : Icons.photo_outlined,
+                ),
+              ),
             ),
-          ),
+          ],
         );
       },
     );
@@ -237,6 +299,17 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
                       ],
                     ),
                   ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      for (final filter in _AuthorFilter.values)
+                        ChoiceChip(
+                          label: CopyText(filter.label),
+                          selected: _filter == filter,
+                          onSelected: (_) => setState(() => _filter = filter),
+                        ),
+                    ],
+                  ),
                   Expanded(
                     child: RefreshIndicator(
                       onRefresh: _busy ? () async {} : _refresh,
@@ -248,51 +321,4 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
             },
           ),
   );
-}
-
-class _JournalEditor extends StatefulWidget {
-  const _JournalEditor({this.entry});
-
-  final JournalEntry? entry;
-
-  @override
-  State<_JournalEditor> createState() => _JournalEditorState();
-}
-
-class _JournalEditorState extends State<_JournalEditor> {
-  late String _text = widget.entry?.note.text ?? '';
-
-  @override
-  Widget build(BuildContext context) {
-    final bytes = utf8.encode(_text.trim()).length;
-    return AlertDialog(
-      scrollable: true,
-      title: Text(widget.entry == null ? 'Nueva entrada' : 'Editar entrada'),
-      content: TextFormField(
-        initialValue: _text,
-        minLines: 3,
-        maxLines: 6,
-        decoration: InputDecoration(
-          labelText: tr(context, 'Entrada'),
-          counterText: '$bytes / $maxJournalTextBytes bytes',
-          errorText: bytes > maxJournalTextBytes
-              ? 'La entrada es demasiado larga.'
-              : null,
-        ),
-        onChanged: (value) => setState(() => _text = value),
-      ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.pop(context),
-          child: const CopyText('Cancelar'),
-        ),
-        FilledButton(
-          onPressed: bytes == 0 || bytes > maxJournalTextBytes
-              ? null
-              : () => Navigator.pop(context, _text),
-          child: const CopyText('Guardar'),
-        ),
-      ],
-    );
-  }
 }
