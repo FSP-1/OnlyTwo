@@ -11,7 +11,7 @@ import 'package:onlytwo/features/pairing/pairing_repository.dart';
 
 import 'private_chat_test.dart' show pair, peer;
 
-final _jpeg = base64Decode(
+final sampleAlbumJpeg = base64Decode(
   '/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAgGBgcGBQgHBwcJCQgKDBQNDAsLDBkSEw8UHRofHh0aHBwgJC4nICIsIxwcKDcpLDAxNDQ0Hyc5PTgyPC4zNDL/2wBDAQkJCQwLDBgNDRgyIRwhMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjL/wAARCAACAAIDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD1Siiisz3D/9k=',
 );
 
@@ -24,7 +24,7 @@ void main() {
       final sender = peer('a');
       final receiver = peer('b');
       await pair(sender, receiver);
-      await sender.addAlbumPhoto(_jpeg, 'Un día juntos');
+      await sender.addAlbumPhoto(sampleAlbumJpeg, 'Un día juntos');
       final events = (await sender.loadCoupleActivity()).own.values
           .map((entry) => entry.event)
           .toList();
@@ -79,7 +79,7 @@ void main() {
         isFalse,
       );
       final received = (await peer('b').loadAlbum()).photos.single;
-      expect(received.image, _jpeg);
+      expect(received.image, sampleAlbumJpeg);
       expect(received.caption, 'Un día juntos');
       expect(received.incoming, isTrue);
 
@@ -99,7 +99,7 @@ void main() {
       );
       expect(
         (await peer('b').load()).archives.single.photos.single.image,
-        _jpeg,
+        sampleAlbumJpeg,
       );
       expect((await peer('b').loadAlbum()).photos, isEmpty);
     },
@@ -109,7 +109,7 @@ void main() {
     final sender = peer('a');
     final receiver = peer('b');
     await pair(sender, receiver);
-    final invalid = Uint8List.fromList(_jpeg);
+    final invalid = Uint8List.fromList(sampleAlbumJpeg);
     final frame = invalid.indexOf(0xc0);
     invalid[frame + 4] = 2;
     await expectLater(
@@ -117,10 +117,10 @@ void main() {
       throwsA(isA<TransportException>()),
     );
     await expectLater(
-      sender.addAlbumPhoto(_jpeg, 'é' * 41),
+      sender.addAlbumPhoto(sampleAlbumJpeg, 'é' * 41),
       throwsA(isA<TransportException>()),
     );
-    await sender.addAlbumPhoto(_jpeg, 'Para quitar');
+    await sender.addAlbumPhoto(sampleAlbumJpeg, 'Para quitar');
     final photo = (await sender.loadAlbum()).photos.single;
     await expectLater(
       receiver.removeAlbumPhoto(photo.id),
@@ -159,7 +159,7 @@ void main() {
     );
     expect((await receiver.loadAlbum()).photos, isEmpty);
 
-    await sender.addAlbumPhoto(_jpeg, 'Incompleta al archivar');
+    await sender.addAlbumPhoto(sampleAlbumJpeg, 'Incompleta al archivar');
     final fragment = (await sender.loadCoupleActivity()).own.values
         .firstWhere((entry) => entry.event.albumPart != null)
         .event;
@@ -182,7 +182,7 @@ void main() {
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
     messenger.setMockMethodCallHandler(picker, (call) async {
       expect(call.method, 'pick');
-      return _jpeg;
+      return sampleAlbumJpeg;
     });
     addTearDown(() => messenger.setMockMethodCallHandler(picker, null));
     await tester.pumpWidget(

@@ -9,9 +9,9 @@ import '../../core/device/local_photo_picker.dart';
 import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
+import 'album_browser.dart';
+import 'album_organization.dart';
 import 'album_photo.dart';
-
-typedef _Album = ({bool active, List<AlbumPhoto> photos, int pending});
 
 class SharedAlbumScreen extends StatefulWidget {
   const SharedAlbumScreen({
@@ -29,7 +29,7 @@ class SharedAlbumScreen extends StatefulWidget {
 
 class _SharedAlbumScreenState extends State<SharedAlbumScreen>
     with RelationshipUpdates<SharedAlbumScreen> {
-  late Future<_Album> _album = widget.repository.loadAlbum();
+  late Future<SharedAlbum> _album = widget.repository.loadAlbum();
   bool _busy = false;
 
   @override
@@ -46,11 +46,13 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
     await future;
   }
 
-  Future<void> _change(Future<void> Function() action) async {
+  Future<bool> _change(Future<void> Function() action) async {
+    if (_busy) return false;
     setState(() => _busy = true);
     try {
       await action();
       if (mounted) await _refresh();
+      return true;
     } on PlatformException catch (error) {
       _error(error.message ?? 'No se pudo abrir la foto.');
     } on TransportException catch (error) {
@@ -60,6 +62,7 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
     } finally {
       if (mounted) setState(() => _busy = false);
     }
+    return false;
   }
 
   void _error(String message) {
@@ -102,13 +105,93 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
     if (remove == true) await widget.repository.removeAlbumPhoto(photo.id);
   });
 
+  Future<void> _editCollection(AlbumCollection? collection) async {
+    var name = collection?.name ?? '';
+    final result = await showDialog<String>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          title: CopyText(collection == null ? 'Crear álbum' : 'Editar álbum'),
+          content: TextFormField(
+            initialValue: name,
+            maxLength: maxAlbumNameLength,
+            decoration: InputDecoration(
+              labelText: tr(context, 'Nombre del álbum'),
+            ),
+            onChanged: (value) => update(() => name = value),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const CopyText('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: name.trim().isEmpty
+                  ? null
+                  : () => Navigator.pop(context, name),
+              child: const CopyText('Guardar'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result != null && mounted) {
+      await _change(
+        () => widget.repository.saveAlbumCollection(
+          result,
+          collection?.photoIds ?? const {},
+          id: collection?.id,
+        ),
+      );
+    }
+  }
+
+  Future<bool> _importInto(AlbumCollection collection) async {
+    var imported = false;
+    await _change(() async {
+      final photos = await LocalPhotoPicker.pickMultiple();
+      if (!mounted || photos.isEmpty) return;
+      await widget.repository.importAlbumPhotos(
+        photos,
+        collectionId: collection.id,
+      );
+      imported = true;
+    });
+    return imported;
+  }
+
+  Future<void> _deleteCollection(AlbumCollection collection) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const CopyText('¿Eliminar este álbum?'),
+        content: const CopyText('Sus fotos seguirán en Recuerdos.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const CopyText('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const CopyText('Eliminar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await _change(
+        () => widget.repository.removeAlbumCollection(collection.id),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const CopyText('Recuerdos'),
       actions: const [HelpButton(HelpTopic.album)],
     ),
-    body: FutureBuilder<_Album>(
+    body: FutureBuilder<SharedAlbum>(
       future: _album,
       builder: (context, snapshot) {
         if (snapshot.hasError) {
@@ -165,12 +248,30 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
               ),
             ),
             Expanded(
-              child: RefreshIndicator(
-                onRefresh: () => _change(() async {}),
-                child: _PhotoGrid(
-                  photos: album.photos,
-                  onRemove: _busy ? null : _remove,
-                ),
+              child: AlbumBrowser(
+                photos: album.photos,
+                organization: album.organization,
+                onRefresh: () async {
+                  await _change(() async {});
+                },
+                onRemove: _busy ? null : _remove,
+                onFavorite: _busy
+                    ? null
+                    : (photo, value) => _change(
+                        () =>
+                            widget.repository.setAlbumFavorite(photo.id, value),
+                      ),
+                onEdit: _busy ? null : _editCollection,
+                onDelete: _busy ? null : _deleteCollection,
+                onImport: _busy ? null : _importInto,
+                onAdd: _busy
+                    ? null
+                    : (collection, ids) => _change(
+                        () => widget.repository.addPhotosToAlbumCollection(
+                          collection.id,
+                          ids,
+                        ),
+                      ),
               ),
             ),
           ],
@@ -181,9 +282,14 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
 }
 
 class ArchivedAlbumScreen extends StatelessWidget {
-  const ArchivedAlbumScreen({super.key, required this.photos});
+  const ArchivedAlbumScreen({
+    super.key,
+    required this.photos,
+    this.organization = const AlbumOrganization(),
+  });
 
   final List<AlbumPhoto> photos;
+  final AlbumOrganization organization;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -191,96 +297,9 @@ class ArchivedAlbumScreen extends StatelessWidget {
       title: const CopyText('Álbum archivado'),
       actions: const [HelpButton(HelpTopic.album, readOnly: true)],
     ),
-    body: _PhotoGrid(photos: photos),
+    body: AlbumBrowser(photos: photos, organization: organization),
   );
 }
-
-class _PhotoGrid extends StatelessWidget {
-  const _PhotoGrid({required this.photos, this.onRemove});
-
-  final List<AlbumPhoto> photos;
-  final Future<void> Function(AlbumPhoto)? onRemove;
-
-  @override
-  Widget build(BuildContext context) {
-    if (photos.isEmpty) {
-      return ListView(
-        physics: const AlwaysScrollableScrollPhysics(),
-        padding: const EdgeInsets.all(24),
-        children: const [Center(child: CopyText('Todavía no hay fotos.'))],
-      );
-    }
-    return GridView.builder(
-      physics: const AlwaysScrollableScrollPhysics(),
-      padding: const EdgeInsets.all(16),
-      gridDelegate: const SliverGridDelegateWithMaxCrossAxisExtent(
-        maxCrossAxisExtent: 220,
-        mainAxisExtent: 210,
-        crossAxisSpacing: 12,
-        mainAxisSpacing: 12,
-      ),
-      itemCount: photos.length,
-      itemBuilder: (context, index) {
-        final photo = photos[index];
-        return Card(
-          clipBehavior: Clip.antiAlias,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Expanded(
-                child: InkWell(
-                  onTap: () => showDialog<void>(
-                    context: context,
-                    builder: (_) => AlertDialog(
-                      title: Text(
-                        photo.caption.isEmpty ? 'Recuerdo' : photo.caption,
-                      ),
-                      content: _image(photo.image),
-                      actions: [
-                        TextButton(
-                          onPressed: () => Navigator.pop(context),
-                          child: const CopyText('Cerrar'),
-                        ),
-                      ],
-                    ),
-                  ),
-                  child: _image(photo.image, fit: BoxFit.cover),
-                ),
-              ),
-              ListTile(
-                dense: true,
-                title: Text(
-                  photo.caption.isEmpty
-                      ? (photo.incoming ? 'Foto de tu pareja' : 'Tu foto')
-                      : photo.caption,
-                  overflow: TextOverflow.ellipsis,
-                ),
-                subtitle: Text(
-                  MaterialLocalizations.of(context)
-                      .formatCompactDate(photo.createdAt.toLocal()),
-                ),
-                trailing: !photo.incoming && onRemove != null
-                    ? IconButton(
-                        tooltip: tr(context, 'Quitar foto'),
-                        onPressed: () => onRemove!(photo),
-                        icon: const Icon(Icons.delete_outline),
-                      )
-                    : null,
-              ),
-            ],
-          ),
-        );
-      },
-    );
-  }
-}
-
-Widget _image(Uint8List bytes, {BoxFit fit = BoxFit.contain}) => Image.memory(
-  bytes,
-  fit: fit,
-  errorBuilder: (_, _, _) =>
-      const Center(child: Icon(Icons.broken_image_outlined)),
-);
 
 class _PhotoCaptionDialog extends StatefulWidget {
   const _PhotoCaptionDialog({required this.image});
@@ -303,7 +322,7 @@ class _PhotoCaptionDialogState extends State<_PhotoCaptionDialog> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            SizedBox(height: 144, child: _image(widget.image)),
+            SizedBox(height: 144, child: albumImage(widget.image)),
             TextField(
               decoration: InputDecoration(
                 labelText: tr(context, 'Pie de foto (opcional)'),

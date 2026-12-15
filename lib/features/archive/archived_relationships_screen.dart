@@ -159,12 +159,15 @@ class _ArchivedRelationshipScreen extends StatelessWidget {
           (_) =>
               RelationshipTimelineScreen.archived(milestones: archive.timeline),
         ),
-        if (archive.photos.isNotEmpty)
+        if (archive.photos.isNotEmpty || !archive.albumOrganization.isEmpty)
           _section(
             context,
             'Álbum archivado',
             Icons.photo_library_outlined,
-            (_) => ArchivedAlbumScreen(photos: archive.photos),
+            (_) => ArchivedAlbumScreen(
+              photos: archive.photos,
+              organization: archive.albumOrganization,
+            ),
           ),
         if (archive.journal.isNotEmpty)
           _section(

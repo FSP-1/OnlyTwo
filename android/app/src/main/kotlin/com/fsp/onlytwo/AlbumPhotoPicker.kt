@@ -21,21 +21,24 @@ internal class AlbumPhotoPicker(
 ) {
     companion object {
         const val REQUEST = 104
+        private const val MAX_SELECTION = 25
         private const val EDGE = 320
         private const val MAX_BYTES = 24 * 1024
     }
 
     private val channel = MethodChannel(messenger, "onlytwo/album_picker")
     private val worker = Executors.newSingleThreadExecutor()
+    private var multiple = false
     private var pending: MethodChannel.Result? = null
 
     init {
         channel.setMethodCallHandler { call, result ->
             when {
-                call.method != "pick" -> result.notImplemented()
+                call.method != "pick" && call.method != "pickMultiple" -> result.notImplemented()
                 pending != null -> result.error("busy", "Ya hay una selección abierta.", null)
                 else -> {
                     pending = result
+                    multiple = call.method == "pickMultiple"
                     try {
                         if (Build.VERSION.SDK_INT >= 33) {
                             try {
@@ -58,27 +61,53 @@ internal class AlbumPhotoPicker(
     @Suppress("DEPRECATION")
     private fun launch(action: String) {
         val intent = Intent(action).setType("image/*")
-        if (action == Intent.ACTION_OPEN_DOCUMENT) intent.addCategory(Intent.CATEGORY_OPENABLE)
+        if (action == Intent.ACTION_OPEN_DOCUMENT) {
+            intent.addCategory(Intent.CATEGORY_OPENABLE)
+            if (multiple) intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true)
+        } else if (multiple && Build.VERSION.SDK_INT >= 33) {
+            intent.putExtra(
+                MediaStore.EXTRA_PICK_IMAGES_MAX,
+                minOf(MAX_SELECTION, MediaStore.getPickImagesMaxLimit())
+            )
+        }
         activity.startActivityForResult(intent, REQUEST)
     }
 
     fun onResult(resultCode: Int, data: Intent?) {
         val result = pending ?: return
-        val uri = data?.data
-        if (resultCode != Activity.RESULT_OK || uri == null) {
+        val many = multiple
+        val uris = if (resultCode == Activity.RESULT_OK && data != null) {
+            buildList {
+                data.clipData?.let { clip ->
+                    for (index in 0 until clip.itemCount) add(clip.getItemAt(index).uri)
+                }
+                if (isEmpty()) data.data?.let { add(it) }
+            }.distinct()
+        } else {
+            emptyList()
+        }
+        if (uris.isEmpty()) {
             pending = null
             result.success(null)
             return
         }
+        if (uris.size > MAX_SELECTION) {
+            pending = null
+            result.error("selection", "Selecciona un máximo de 25 fotos.", null)
+            return
+        }
         worker.execute {
-            val jpeg = runCatching { encode(uri) }.getOrNull()
+            val photos = runCatching {
+                val selected = if (many) uris else uris.take(1)
+                selected.map { uri -> checkNotNull(encode(uri)) }
+            }.getOrNull()
             activity.runOnUiThread {
                 if (pending === result) {
                     pending = null
-                    if (jpeg == null) {
-                        result.error("image", "No se pudo preparar esta foto.", null)
+                    if (photos == null) {
+                        result.error("image", "No se pudo preparar la selección de fotos.", null)
                     } else {
-                        result.success(jpeg)
+                        result.success(if (many) photos else photos.first())
                     }
                 }
             }

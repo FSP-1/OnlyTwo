@@ -8,6 +8,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
 import '../../core/communication/encrypted_transport_frame.dart';
+import '../album/album_organization.dart';
 import '../album/album_photo.dart';
 import '../calendar/shared_calendar_event.dart';
 import '../goals/shared_goal.dart';
@@ -317,25 +318,110 @@ class PairingRepository {
   Future<CoupleActivity> loadCoupleActivity() =>
       _serial(() async => (await _current()).activity);
 
-  Future<({bool active, List<AlbumPhoto> photos, int pending})> loadAlbum() =>
-      _serial(() async {
-        final state = await _current();
-        final pending = {
-          for (final entry in state.activity.own.values)
-            if (entry.pending && entry.event.isAlbum && !entry.event.isProfile)
-              entry.event.target,
-        };
-        return (
-          active: state.session?.active == true,
-          photos: state.activity.albumPhotos(),
-          pending: pending.length,
+  Future<SharedAlbum> loadAlbum() => _serial(() async {
+    final state = await _current();
+    final pending = {
+      for (final entry in state.activity.own.values)
+        if (entry.pending && entry.event.isAlbum && !entry.event.isProfile)
+          entry.event.target,
+    };
+    return (
+      active: state.session?.active == true,
+      photos: state.activity.albumPhotos(),
+      organization: state.albumOrganization,
+      pending: pending.length,
+    );
+  });
+
+  Future<void> saveAlbumCollection(
+    String name,
+    Set<String> photoIds, {
+    String? id,
+  }) => _changeAlbumOrganization((state) {
+    final title = name.trim();
+    if (title.isEmpty || title.runes.length > maxAlbumNameLength) {
+      throw const TransportException(
+        'Escribe un nombre de hasta 60 caracteres.',
+      );
+    }
+    final organization = state.albumOrganization;
+    if (id != null && !organization.collections.any((item) => item.id == id)) {
+      throw const TransportException('El álbum ya no está disponible.');
+    }
+    final photos = state.activity
+        .albumPhotos()
+        .map((photo) => photo.id)
+        .toSet();
+    return organization.save(
+      AlbumCollection(
+        id ?? const Uuid().v4(),
+        title,
+        Set.unmodifiable(photoIds.intersection(photos)),
+      ),
+    );
+  });
+
+  Future<void> addPhotosToAlbumCollection(String id, Set<String> photoIds) =>
+      _changeAlbumOrganization((state) {
+        final organization = state.albumOrganization;
+        final collection = organization.collections
+            .where((item) => item.id == id)
+            .firstOrNull;
+        if (collection == null) {
+          throw const TransportException('El álbum ya no está disponible.');
+        }
+        final photos = state.activity
+            .albumPhotos()
+            .map((photo) => photo.id)
+            .toSet();
+        final selected = photoIds.intersection(photos);
+        return organization.save(
+          AlbumCollection(
+            id,
+            collection.name,
+            Set.unmodifiable({...collection.photoIds, ...selected}),
+          ),
         );
       });
 
-  Future<void> addAlbumPhoto(
-    List<int> image,
-    String description,
+  Future<void> removeAlbumCollection(String id) => _changeAlbumOrganization(
+    (state) => state.albumOrganization.removeCollection(id),
+  );
+
+  Future<void> setAlbumFavorite(String id, bool favorite) =>
+      _changeAlbumOrganization((state) {
+        if (favorite &&
+            state.activity.albumPhoto(id, incoming: false) == null &&
+            state.activity.albumPhoto(id, incoming: true) == null) {
+          throw const TransportException('La foto ya no está disponible.');
+        }
+        return state.albumOrganization.withFavorite(id, favorite);
+      });
+
+  Future<void> _changeAlbumOrganization(
+    AlbumOrganization Function(_Lifecycle) change,
   ) => _serial(() async {
+    final state = await _current();
+    if (state.session?.active != true) {
+      throw const TransportException('Vincula los móviles para usar el álbum.');
+    }
+    await _write(state.withAlbumOrganization(change(state)));
+  });
+
+  Future<void> addAlbumPhoto(List<int> image, String description) =>
+      _addAlbumPhotos([image], description: description);
+
+  Future<void> importAlbumPhotos(
+    List<List<int>> images, {
+    String? collectionId,
+  }) => _addAlbumPhotos(images, collectionId: collectionId);
+
+  Future<void> _addAlbumPhotos(
+    List<List<int>> images, {
+    String description = '',
+    String? collectionId,
+  }) => _serial(() async {
+    if (images.isEmpty) return;
     final state = await _current();
     if (state.session?.active != true) {
       throw const TransportException('Vincula los móviles para usar el álbum.');
@@ -344,35 +430,63 @@ class PairingRepository {
     if (utf8.encode(caption).length > maxAlbumCaptionBytes) {
       throw const TransportException('El pie de foto supera los 80 bytes.');
     }
-    if (!AlbumPhoto.supportsImage(image)) {
+    if (images.any((image) => !AlbumPhoto.supportsImage(image))) {
       throw const TransportException(
         'La foto no tiene el formato o tamaño admitido.',
       );
     }
-    final photo = AlbumPhoto(
-      id: const Uuid().v4(),
-      image: Uint8List.fromList(image),
-      caption: caption,
-      createdAt: _clock().toLocal(),
-      incoming: false,
-    );
-    final blob = photo.encode();
-    final count = (blob.length + albumPartBytes - 1) ~/ albumPartBytes;
+    final collection = state.albumOrganization.collections
+        .where((item) => item.id == collectionId)
+        .firstOrNull;
+    if (collectionId != null && collection == null) {
+      throw const TransportException('El álbum ya no está disponible.');
+    }
+
     var activity = state.activity;
-    for (var index = 0; index < count; index++) {
-      final start = index * albumPartBytes;
-      final event = CoupleEvent.album(
+    final ids = <String>{};
+    final now = _clock().toLocal();
+    for (final image in images) {
+      final photo = AlbumPhoto(
         id: const Uuid().v4(),
-        target: photo.id,
-        albumPart: AlbumPart(
-          index: index,
-          total: count,
-          bytes: blob.sublist(start, min(start + albumPartBytes, blob.length)),
+        image: Uint8List.fromList(image),
+        caption: caption,
+        createdAt: now,
+        incoming: false,
+      );
+      ids.add(photo.id);
+      final blob = photo.encode();
+      final count = (blob.length + albumPartBytes - 1) ~/ albumPartBytes;
+      for (var index = 0; index < count; index++) {
+        final start = index * albumPartBytes;
+        final event = CoupleEvent.album(
+          id: const Uuid().v4(),
+          target: photo.id,
+          albumPart: AlbumPart(
+            index: index,
+            total: count,
+            bytes: blob.sublist(
+              start,
+              min(start + albumPartBytes, blob.length),
+            ),
+          ),
+        );
+        activity = activity.set(event, incoming: false, pending: true);
+      }
+    }
+
+    var updated = state.withActivity(activity);
+    if (collection != null) {
+      updated = updated.withAlbumOrganization(
+        state.albumOrganization.save(
+          AlbumCollection(
+            collection.id,
+            collection.name,
+            Set.unmodifiable({...collection.photoIds, ...ids}),
+          ),
         ),
       );
-      activity = activity.set(event, incoming: false, pending: true);
     }
-    await _write(state.withActivity(activity), wakeSync: true);
+    await _write(updated, wakeSync: true);
   });
 
   Future<void> removeAlbumPhoto(String id) => _serial(() async {
@@ -385,9 +499,9 @@ class PairingRepository {
     }
     final event = CoupleEvent.album(id: const Uuid().v4(), target: id);
     await _write(
-      state.withActivity(
-        state.activity.removeAlbumPhoto(event, incoming: false),
-      ),
+      state
+          .withActivity(state.activity.removeAlbumPhoto(event, incoming: false))
+          .withAlbumOrganization(state.albumOrganization.withoutPhoto(id)),
       wakeSync: true,
     );
   });
@@ -803,7 +917,9 @@ class PairingRepository {
     }
     if (part == null) {
       await _write(
-        updated.withActivity(activity.removeAlbumPhoto(event, incoming: true)),
+        updated
+            .withActivity(activity.removeAlbumPhoto(event, incoming: true))
+            .withAlbumOrganization(updated.albumOrganization.withoutPhoto(id)),
         wakeSync: true,
       );
       return true;
@@ -1203,6 +1319,7 @@ class PairingRepository {
           message.id: reaction,
     }),
     photos: state.activity.albumPhotos(),
+    albumOrganization: state.albumOrganization,
     journal: state.activity.journalEntries(),
     goals: state.activity.goals(
       ownWinsTie: current.role == PairingRole.inviter,
@@ -1512,6 +1629,7 @@ class ArchivedRelationship {
     required this.messages,
     required this.reactions,
     required this.photos,
+    this.albumOrganization = const AlbumOrganization(),
     required this.journal,
     required this.goals,
     required this._relationshipDates,
@@ -1569,6 +1687,7 @@ class ArchivedRelationship {
           ),
           _ => throw const FormatException('Invalid archived journal'),
         },
+        albumOrganization: AlbumOrganization.decode(data['albumOrganization']),
         photos: switch (data['photos']) {
           null => const [],
           List<Object?> items => List.unmodifiable(
@@ -1588,6 +1707,7 @@ class ArchivedRelationship {
   final List<ChatMessage> messages;
   final Map<String, CoupleReaction> reactions;
   final List<AlbumPhoto> photos;
+  final AlbumOrganization albumOrganization;
   final List<JournalEntry> journal;
   final List<SharedGoal> goals;
   final List<RelationshipMilestone> _relationshipDates;
@@ -1621,6 +1741,8 @@ class ArchivedRelationship {
     if (goals.isNotEmpty) 'goals': goals.map((goal) => goal.encode()).toList(),
     if (journal.isNotEmpty)
       'journal': journal.map((entry) => entry.encode()).toList(),
+    if (!albumOrganization.isEmpty)
+      'albumOrganization': albumOrganization.encode(),
     if (photos.isNotEmpty)
       'photos': photos.map((photo) => photo.stored()).toList(),
     if (reactions.isNotEmpty)
@@ -1665,6 +1787,7 @@ class _Lifecycle {
     this.counters = const {},
     this.messages = const [],
     this.activity = const CoupleActivity(),
+    this.albumOrganization = const AlbumOrganization(),
   });
 
   factory _Lifecycle.decode(String stored) {
@@ -1686,6 +1809,7 @@ class _Lifecycle {
         activity: data.containsKey('activity')
             ? CoupleActivity.decode(data['activity'])
             : const CoupleActivity(),
+        albumOrganization: AlbumOrganization.decode(data['albumOrganization']),
         counters: {
           for (final transport in EncryptedTransport.values)
             if (data.containsKey(transport.name))
@@ -1702,6 +1826,7 @@ class _Lifecycle {
   final Map<EncryptedTransport, TransportCounters> counters;
   final List<ChatMessage> messages;
   final CoupleActivity activity;
+  final AlbumOrganization albumOrganization;
 
   TransportCounters countersFor(EncryptedTransport transport) =>
       counters[transport] ?? TransportCounters.empty;
@@ -1716,6 +1841,9 @@ class _Lifecycle {
       counters: sameActiveSession ? counters : const {},
       messages: sameActiveSession ? messages : const [],
       activity: sameActiveSession ? activity : const CoupleActivity(),
+      albumOrganization: sameActiveSession
+          ? albumOrganization
+          : const AlbumOrganization(),
     );
   }
 
@@ -1725,6 +1853,7 @@ class _Lifecycle {
     counters: counters,
     messages: messages,
     activity: activity,
+    albumOrganization: albumOrganization,
   );
 
   _Lifecycle withCounters(
@@ -1736,6 +1865,7 @@ class _Lifecycle {
     counters: {...counters, transport: state},
     messages: messages,
     activity: activity,
+    albumOrganization: albumOrganization,
   );
 
   _Lifecycle withMessages(List<ChatMessage> messages) => _Lifecycle(
@@ -1744,6 +1874,7 @@ class _Lifecycle {
     counters: counters,
     messages: messages,
     activity: activity,
+    albumOrganization: albumOrganization,
   );
 
   _Lifecycle withActivity(CoupleActivity activity) => _Lifecycle(
@@ -1752,11 +1883,24 @@ class _Lifecycle {
     counters: counters,
     messages: messages,
     activity: activity,
+    albumOrganization: albumOrganization,
   );
+
+  _Lifecycle withAlbumOrganization(AlbumOrganization organization) =>
+      _Lifecycle(
+        session: session,
+        archives: archives,
+        counters: counters,
+        messages: messages,
+        activity: activity,
+        albumOrganization: organization,
+      );
 
   String encode() => jsonEncode({
     if (session?.active == true && !activity.isEmpty)
       'activity': activity.encode(),
+    if (session?.active == true && !albumOrganization.isEmpty)
+      'albumOrganization': albumOrganization.encode(),
     'version': 2,
     'session': session?.toJson(),
     if (session?.active == true)
