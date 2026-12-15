@@ -6,6 +6,7 @@ import '../../core/l10n/onlytwo_localization.dart';
 import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
+import 'anniversary_picker.dart';
 import 'shared_calendar_event.dart';
 
 String _dateLabel(BuildContext context, DateTime day) =>
@@ -83,15 +84,9 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
   }
 
   Future<void> _anniversary(SharedCalendarEvent? event) async {
-    final day = event?.details.day ?? _selected;
-    final picked = await showDatePicker(
-      context: context,
-      initialDate: day.year < 1900
-          ? DateTime(1900)
-          : DateTime(day.year, day.month, day.day),
-      firstDate: DateTime(1900),
-      lastDate: DateTime(9999, 12, 31),
-      helpText: tr(context, 'Fecha de aniversario'),
+    final picked = await pickAnniversaryDate(
+      context,
+      event?.details.day ?? _selected,
     );
     if (picked == null || !mounted) return;
     await _change(() async {

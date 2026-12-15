@@ -10,9 +10,16 @@ import '../help/app_help.dart';
 import 'pairing_repository.dart';
 
 class PairingScreen extends StatefulWidget {
-  const PairingScreen({super.key, required this.repository});
+  const PairingScreen({
+    super.key,
+    required this.repository,
+    this.title = 'Vincular dispositivos',
+    this.activeOverview,
+  });
 
   final PairingRepository repository;
+  final String title;
+  final Widget? activeOverview;
 
   @override
   State<PairingScreen> createState() => _PairingScreenState();
@@ -85,7 +92,14 @@ class _PairingScreenState extends State<PairingScreen> {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: const CopyText('Vincular dispositivos'),
+      title: ListenableBuilder(
+        listenable: _model,
+        builder: (context, _) => CopyText(
+          _model.view?.stage == PairingStage.active
+              ? widget.title
+              : 'Vincular dispositivos',
+        ),
+      ),
       actions: const [HelpButton(HelpTopic.pairing)],
     ),
     body: SafeArea(
@@ -107,6 +121,11 @@ class _PairingScreenState extends State<PairingScreen> {
           return ListView(
             padding: const EdgeInsets.all(16),
             children: [
+              if (stage == PairingStage.active &&
+                  widget.activeOverview != null) ...[
+                widget.activeOverview!,
+                const SizedBox(height: 16),
+              ],
               if (stage != null) CopyText(_instructions(stage)),
               if (_model.busy) ...[
                 const SizedBox(height: 8),

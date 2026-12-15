@@ -1,4 +1,9 @@
 {
+  "{local} y {pareja}": "{local} and {pareja}",
+  "Fecha de inicio de la relación": "Relationship start date",
+  "Fecha de vinculación de los móviles": "Device pairing date",
+  "Añadir al calendario como aniversario": "Add to the calendar as an anniversary",
+  "No se pudo guardar la fecha.": "Could not save the date.",
   "Buscar en el chat": "Search chat",
   "No hay mensajes que coincidan.": "No matching messages.",
   "Configurar transporte": "Configure transport",

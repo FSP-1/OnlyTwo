@@ -22,7 +22,7 @@ import 'features/identity/local_profile_screen.dart';
 import 'features/journal/couple_journal_screen.dart';
 import 'features/onboarding/first_run_screen.dart';
 import 'features/pairing/pairing_repository.dart';
-import 'features/pairing/pairing_screen.dart';
+import 'features/relationship/relationship_space.dart';
 import 'features/timeline/relationship_timeline_screen.dart';
 import 'features/wifi_direct/wifi_direct_screen.dart';
 
@@ -244,7 +244,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
       repository: _pairing,
       onTransport: _useTransport,
     ),
-    _Section.couple => PairingScreen(repository: _pairing),
+    _Section.couple => RelationshipSpace(repository: _pairing),
     _Section.settings => LocalProfileScreen(
       identity: _identity,
       pairing: _pairing,
