@@ -22,6 +22,7 @@ class MainActivity : FlutterActivity() {
     private var smsBridge: SmsBridge? = null
     private var bluetoothBridge: BluetoothBridge? = null
     private var wifiDirectBridge: WifiDirectBridge? = null
+    private var localNotifications: LocalNotificationBridge? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         if (!isDebuggable) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -57,6 +58,7 @@ class MainActivity : FlutterActivity() {
         albumPhotoPicker = AlbumPhotoPicker(this, flutterEngine.dartExecutor.binaryMessenger)
         bluetoothBridge = BluetoothBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         wifiDirectBridge = WifiDirectBridge(this, flutterEngine.dartExecutor.binaryMessenger)
+        localNotifications = LocalNotificationBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         if (isDebuggable) {
             smsBridge = SmsBridge(this, flutterEngine.dartExecutor.binaryMessenger)
         }
@@ -68,6 +70,7 @@ class MainActivity : FlutterActivity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == LocalNotificationBridge.REQUEST) localNotifications?.onPermissionsResult()
         if (requestCode == SmsBridge.PERMISSION_REQUEST) smsBridge?.onPermissionsResult()
         if (requestCode == BluetoothBridge.PERMISSION_REQUEST) bluetoothBridge?.onPermissionsResult()
         if (requestCode == WifiDirectBridge.PERMISSION_REQUEST) wifiDirectBridge?.onPermissionsResult()
@@ -80,6 +83,8 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        localNotifications?.close()
+        localNotifications = null
         sensitiveClipboard?.setMethodCallHandler(null)
         sensitiveClipboard = null
         backupDocuments?.close()

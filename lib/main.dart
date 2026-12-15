@@ -1,15 +1,22 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart'
-    show LicenseEntryWithLineBreaks, LicenseRegistry;
+    show
+        LicenseEntryWithLineBreaks,
+        LicenseRegistry,
+        TargetPlatform,
+        defaultTargetPlatform,
+        kIsWeb;
 import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import 'core/l10n/onlytwo_localization.dart';
+import 'core/notifications/local_notifications.dart';
 import 'features/album/shared_album_screen.dart';
 import 'features/appearance/appearance_settings.dart';
 import 'features/appearance/onlytwo_theme.dart';
 import 'features/bluetooth/bluetooth_screen.dart';
+import 'features/calendar/calendar_notifications.dart';
 import 'features/calendar/shared_calendar_screen.dart';
 import 'features/chat/chat_message.dart';
 import 'features/chat/private_chat_screen.dart';
@@ -112,6 +119,7 @@ class _OnlyTwoShell extends StatefulWidget {
 class _OnlyTwoShellState extends State<_OnlyTwoShell> {
   final _identity = LocalIdentityRepository();
   late final _pairing = PairingRepository(identity: _identity);
+  CalendarNotifications? _reminders;
   late Future<LocalProfile> _startup = _identity.loadForStartup();
 
   _Section _section = _Section.home;
@@ -121,6 +129,9 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
   @override
   void initState() {
     super.initState();
+    if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+      _reminders = CalendarNotifications(_pairing, const LocalNotifications());
+    }
     _relationship = _pairing.changes.listen((change) {
       if (!change.active && _transport != null) _disconnect();
     });
@@ -129,6 +140,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
   @override
   void dispose() {
     unawaited(_relationship.cancel());
+    _reminders?.dispose();
     _transport?.dispose();
     super.dispose();
   }
@@ -221,6 +233,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
       MaterialPageRoute<bool>(
         builder: (_) => SharedCalendarScreen(
           repository: _pairing,
+          reminders: _reminders,
           automaticSync: _transport != null,
         ),
       ),

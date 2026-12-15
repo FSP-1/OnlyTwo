@@ -1,5 +1,6 @@
 import 'dart:convert';
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/onlytwo_localization.dart';
@@ -7,10 +8,13 @@ import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
 import 'anniversary_picker.dart';
+import 'calendar_notifications.dart';
 import 'shared_calendar_event.dart';
 
 String _dateLabel(BuildContext context, DateTime day) =>
     MaterialLocalizations.of(context).formatFullDate(day);
+
+enum _EventAction { edit, delete, reminder }
 
 enum _CalendarMode {
   month('Mes', 'Mes anterior', 'Mes siguiente'),
@@ -37,10 +41,12 @@ class SharedCalendarScreen extends StatefulWidget {
     required this.repository,
     this.clock = DateTime.now,
     this.automaticSync = false,
+    this.reminders,
   });
 
   final PairingRepository repository;
   final bool automaticSync;
+  final CalendarNotifications? reminders;
   final DateTime Function() clock;
 
   @override
@@ -158,7 +164,7 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
 
   void _showError(String message) =>
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+          .showSnackBar(SnackBar(content: CopyText(message)));
 
   void _movePeriod(int offset) {
     final next = switch (_mode) {
@@ -172,6 +178,64 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
   }
 
   void _selectDay(DateTime day) => setState(() => _selected = day);
+
+  Future<void> _reminder(SharedCalendarEvent event) async {
+    final reminders = widget.reminders!;
+    try {
+      final current = await reminders.time(event);
+      if (!mounted) return;
+      if (current != null) {
+        final change = await showDialog<bool>(
+          context: context,
+          builder: (context) => AlertDialog(
+            title: const CopyText('Recordatorio local'),
+            content: Text(TimeOfDay.fromDateTime(current).format(context)),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context, false),
+                child: const CopyText('Quitar recordatorio'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, true),
+                child: const CopyText('Cambiar hora'),
+              ),
+            ],
+          ),
+        );
+        if (!mounted || change == null) return;
+        if (!change) {
+          await reminders.cancel(event);
+          if (mounted) _showError('Recordatorio eliminado.');
+          return;
+        }
+      }
+      final picked = await showTimePicker(
+        context: context,
+        initialTime: current == null
+            ? TimeOfDay.now()
+            : TimeOfDay.fromDateTime(current),
+        helpText: tr(context, 'Hora del recordatorio'),
+      );
+      if (!mounted || picked == null) return;
+      final day = event.details.day;
+      await reminders.schedule(
+        event,
+        DateTime(day.year, day.month, day.day, picked.hour, picked.minute),
+        english: Localizations.localeOf(context).languageCode == 'en',
+      );
+      if (mounted) _showError('Recordatorio programado en este móvil.');
+    } on TransportException catch (error) {
+      if (mounted) _showError(error.message);
+    } on MissingPluginException {
+      if (mounted) {
+        _showError(
+          'Los recordatorios no están disponibles en esta instalación.',
+        );
+      }
+    } catch (_) {
+      if (mounted) _showError('No se pudo guardar el recordatorio.');
+    }
+  }
 
   Widget _eventTile(BuildContext context, SharedCalendarEvent event) =>
       ListTile(
@@ -190,15 +254,30 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
                 icon: const Icon(Icons.edit_outlined),
                 tooltip: tr(context, 'Editar aniversario'),
               )
-            : PopupMenuButton<bool>(
+            : PopupMenuButton<_EventAction>(
                 tooltip: tr(context, 'Opciones de {titulo}', {
                   'titulo': event.details.title,
                 }),
                 enabled: !_busy,
-                onSelected: (edit) => edit ? _edit(event) : _delete(event),
-                itemBuilder: (_) => const [
-                  PopupMenuItem(value: true, child: CopyText('Editar')),
-                  PopupMenuItem(value: false, child: CopyText('Eliminar')),
+                onSelected: (action) => switch (action) {
+                  _EventAction.edit => _edit(event),
+                  _EventAction.delete => _delete(event),
+                  _EventAction.reminder => _reminder(event),
+                },
+                itemBuilder: (_) => [
+                  const PopupMenuItem(
+                    value: _EventAction.edit,
+                    child: CopyText('Editar'),
+                  ),
+                  if (widget.reminders != null)
+                    const PopupMenuItem(
+                      value: _EventAction.reminder,
+                      child: CopyText('Recordatorio local'),
+                    ),
+                  const PopupMenuItem(
+                    value: _EventAction.delete,
+                    child: CopyText('Eliminar'),
+                  ),
                 ],
               ),
       );
