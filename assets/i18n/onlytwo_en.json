@@ -1,4 +1,13 @@
 {
+  "Mes": "Month",
+  "Semana": "Week",
+  "Día": "Day",
+  "Agenda": "Agenda",
+  "Semana anterior": "Previous week",
+  "Semana siguiente": "Next week",
+  "Día anterior": "Previous day",
+  "Día siguiente": "Next day",
+  "No hay citas para este periodo.": "No events in this period.",
   "{local} y {pareja}": "{local} and {pareja}",
   "Fecha de inicio de la relación": "Relationship start date",
   "Fecha de vinculación de los móviles": "Device pairing date",

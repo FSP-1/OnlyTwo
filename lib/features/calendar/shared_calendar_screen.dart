@@ -12,6 +12,19 @@ import 'shared_calendar_event.dart';
 String _dateLabel(BuildContext context, DateTime day) =>
     MaterialLocalizations.of(context).formatFullDate(day);
 
+enum _CalendarMode {
+  month('Mes', 'Mes anterior', 'Mes siguiente'),
+  week('Semana', 'Semana anterior', 'Semana siguiente'),
+  day('Día', 'Día anterior', 'Día siguiente'),
+  agenda('Agenda', 'Mes anterior', 'Mes siguiente');
+
+  const _CalendarMode(this.label, this.previous, this.next);
+
+  final String label;
+  final String previous;
+  final String next;
+}
+
 typedef _CalendarView = ({
   bool active,
   List<SharedCalendarEvent> events,
@@ -37,7 +50,8 @@ class SharedCalendarScreen extends StatefulWidget {
 class _SharedCalendarScreenState extends State<SharedCalendarScreen>
     with RelationshipUpdates<SharedCalendarScreen> {
   late DateTime _selected = CalendarDetails.civilDay(widget.clock().toLocal());
-  late DateTime _month = DateTime.utc(_selected.year, _selected.month);
+  DateTime get _month => DateTime.utc(_selected.year, _selected.month);
+  _CalendarMode _mode = _CalendarMode.month;
   late Future<_CalendarView> _calendar = widget.repository.loadCalendar();
   bool _busy = false;
 
@@ -77,7 +91,6 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
       if (mounted) {
         setState(() {
           _selected = result.day;
-          _month = DateTime.utc(result.day.year, result.day.month);
         });
       }
     });
@@ -94,7 +107,6 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
       if (mounted) {
         setState(() {
           _selected = CalendarDetails.civilDay(picked);
-          _month = DateTime.utc(picked.year, picked.month);
         });
       }
     });
@@ -148,14 +160,48 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
 
-  void _moveMonth(int offset) {
-    final next = DateTime.utc(_month.year, _month.month + offset);
+  void _movePeriod(int offset) {
+    final next = switch (_mode) {
+      _CalendarMode.month ||
+      _CalendarMode.agenda => DateTime.utc(_month.year, _month.month + offset),
+      _CalendarMode.week => _selected.add(Duration(days: 7 * offset)),
+      _CalendarMode.day => _selected.add(Duration(days: offset)),
+    };
     if (next.year < 1 || next.year > 9999) return;
-    setState(() {
-      _month = next;
-      _selected = next;
-    });
+    _selectDay(next);
   }
+
+  void _selectDay(DateTime day) => setState(() => _selected = day);
+
+  Widget _eventTile(BuildContext context, SharedCalendarEvent event) =>
+      ListTile(
+        contentPadding: EdgeInsets.zero,
+        leading: Icon(
+          event.isAnniversary ? Icons.favorite_border : Icons.event_outlined,
+        ),
+        title: Text(
+          event.isAnniversary
+              ? tr(context, 'Aniversario')
+              : event.details.title,
+        ),
+        trailing: event.isAnniversary
+            ? IconButton(
+                onPressed: _busy ? null : () => _anniversary(event),
+                icon: const Icon(Icons.edit_outlined),
+                tooltip: tr(context, 'Editar aniversario'),
+              )
+            : PopupMenuButton<bool>(
+                tooltip: tr(context, 'Opciones de {titulo}', {
+                  'titulo': event.details.title,
+                }),
+                enabled: !_busy,
+                onSelected: (edit) => edit ? _edit(event) : _delete(event),
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: true, child: CopyText('Editar')),
+                  PopupMenuItem(value: false, child: CopyText('Eliminar')),
+                ],
+              ),
+      );
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -188,72 +234,122 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
           final anniversary = calendar.events
               .where((event) => event.isAnniversary)
               .firstOrNull;
-          final agenda = calendar.events.where(
-            (event) => event.dayIn(_selected.year) == _selected,
-          );
-          final dates = calendar.events
-              .map((event) => event.dayIn(_month.year))
-              .nonNulls
-              .toSet();
+          final locale = MaterialLocalizations.of(context);
+          final offset =
+              (_selected.weekday % 7 - locale.firstDayOfWeekIndex + 7) % 7;
+          final weekStart = _selected.subtract(Duration(days: offset));
+          final weekEnd = weekStart.add(const Duration(days: 6));
+          final monthEnd = DateTime.utc(_month.year, _month.month + 1, 0);
+          final (start, end) = switch (_mode) {
+            _CalendarMode.month || _CalendarMode.agenda => (_month, monthEnd),
+            _CalendarMode.week => (weekStart, weekEnd),
+            _CalendarMode.day => (_selected, _selected),
+          };
+          final eventsByDay = <DateTime, List<SharedCalendarEvent>>{};
+          for (var year = start.year; year <= end.year; year++) {
+            for (final event in calendar.events) {
+              final day = event.dayIn(year);
+              if (day == null || day.isBefore(start) || day.isAfter(end)) {
+                continue;
+              }
+              (eventsByDay[day] ??= []).add(event);
+            }
+          }
+          final agendaDays = switch (_mode) {
+            _CalendarMode.month || _CalendarMode.day => [_selected],
+            _CalendarMode.week ||
+            _CalendarMode.agenda => eventsByDay.keys.toList()..sort(),
+          };
+          final markers = <DateTime, Set<bool>>{
+            for (final entry in eventsByDay.entries)
+              entry.key: entry.value
+                  .map((event) => event.isAnniversary)
+                  .toSet(),
+          };
+          final periodTitle = switch (_mode) {
+            _CalendarMode.month ||
+            _CalendarMode.agenda => locale.formatMonthYear(_month),
+            _CalendarMode.week =>
+              '${locale.formatShortDate(weekStart)} – ${locale.formatShortDate(weekEnd)}',
+            _CalendarMode.day => _dateLabel(context, _selected),
+          };
           return RefreshIndicator(
             onRefresh: _refresh,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.all(16),
               children: [
-                _MonthGrid(
-                  month: _month,
-                  selected: _selected,
-                  dates: dates,
-                  onMonth: _moveMonth,
-                  onDay: (day) => setState(() {
-                    _selected = day;
-                  }),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final mode in _CalendarMode.values)
+                      ChoiceChip(
+                        label: CopyText(mode.label),
+                        selected: _mode == mode,
+                        onSelected: (_) => setState(() => _mode = mode),
+                      ),
+                  ],
                 ),
-                const SizedBox(height: 16),
-                Text(
-                  _dateLabel(context, _selected),
-                  style: Theme.of(context).textTheme.titleMedium,
-                ),
-                if (agenda.isEmpty)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 8),
-                    child: CopyText('No hay citas para este día.'),
-                  ),
-                for (final event in agenda)
-                  ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    leading: const Icon(Icons.event_outlined),
-                    title: Text(
-                      event.isAnniversary
-                          ? tr(context, 'Aniversario')
-                          : event.details.title,
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: tr(context, _mode.previous),
+                      onPressed: () => _movePeriod(-1),
+                      icon: const Icon(Icons.chevron_left),
                     ),
-                    trailing: event.isAnniversary
-                        ? IconButton(
-                            onPressed: _busy ? null : () => _anniversary(event),
-                            icon: const Icon(Icons.edit_outlined),
-                            tooltip: tr(context, 'Editar aniversario'),
-                          )
-                        : PopupMenuButton<bool>(
-                            tooltip: tr(context, 'Opciones de {titulo}', {
-                              'titulo': event.details.title,
-                            }),
-                            enabled: !_busy,
-                            onSelected: (edit) =>
-                                edit ? _edit(event) : _delete(event),
-                            itemBuilder: (_) => const [
-                              PopupMenuItem(
-                                value: true,
-                                child: CopyText('Editar'),
-                              ),
-                              PopupMenuItem(
-                                value: false,
-                                child: CopyText('Eliminar'),
-                              ),
-                            ],
-                          ),
+                    Expanded(
+                      child: Text(
+                        periodTitle,
+                        textAlign: TextAlign.center,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: tr(context, _mode.next),
+                      onPressed: () => _movePeriod(1),
+                      icon: const Icon(Icons.chevron_right),
+                    ),
+                  ],
+                ),
+                if (_mode == _CalendarMode.month)
+                  _MonthGrid(
+                    month: _month,
+                    selected: _selected,
+                    markers: markers,
+                    onDay: _selectDay,
                   ),
+                if (_mode == _CalendarMode.week)
+                  Row(
+                    children: [
+                      for (var index = 0; index < 7; index++)
+                        Expanded(
+                          child: _Day(
+                            day: weekStart.add(Duration(days: index)),
+                            selected: _selected,
+                            markers: markers,
+                            onDay: _selectDay,
+                          ),
+                        ),
+                    ],
+                  ),
+                const SizedBox(height: 16),
+                if (agendaDays.isEmpty)
+                  const CopyText('No hay citas para este periodo.'),
+                for (final day in agendaDays) ...[
+                  if (_mode != _CalendarMode.day)
+                    Text(
+                      _dateLabel(context, day),
+                      style: Theme.of(context).textTheme.titleMedium,
+                    ),
+                  if (!eventsByDay.containsKey(day))
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 8),
+                      child: CopyText('No hay citas para este día.'),
+                    ),
+                  for (final event
+                      in eventsByDay[day] ?? const <SharedCalendarEvent>[])
+                    _eventTile(context, event),
+                ],
                 const SizedBox(height: 8),
                 FilledButton.icon(
                   onPressed: _busy ? null : () => _edit(),
@@ -302,20 +398,17 @@ class _MonthGrid extends StatelessWidget {
   const _MonthGrid({
     required this.month,
     required this.selected,
-    required this.dates,
-    required this.onMonth,
+    required this.markers,
     required this.onDay,
   });
 
   final DateTime month;
   final DateTime selected;
-  final Set<DateTime> dates;
-  final ValueChanged<int> onMonth;
+  final Map<DateTime, Set<bool>> markers;
   final ValueChanged<DateTime> onDay;
 
   @override
   Widget build(BuildContext context) {
-    final color = Theme.of(context).colorScheme;
     final locale = MaterialLocalizations.of(context);
     final firstDay = locale.firstDayOfWeekIndex;
     final weekdays = List.generate(
@@ -326,28 +419,6 @@ class _MonthGrid extends StatelessWidget {
     final days = DateTime.utc(month.year, month.month + 1, 0).day;
     return Column(
       children: [
-        Row(
-          children: [
-            IconButton(
-              tooltip: tr(context, 'Mes anterior'),
-              onPressed: () => onMonth(-1),
-              icon: const Icon(Icons.chevron_left),
-            ),
-            Expanded(
-              child: Text(
-                locale.formatMonthYear(month),
-                textAlign: TextAlign.center,
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-            ),
-            IconButton(
-              tooltip: tr(context, 'Mes siguiente'),
-              onPressed: () => onMonth(1),
-              icon: const Icon(Icons.chevron_right),
-            ),
-          ],
-        ),
-        const SizedBox(height: 8),
         Table(
           children: [
             TableRow(
@@ -368,9 +439,8 @@ class _MonthGrid extends StatelessWidget {
                       _Day(
                         day: DateTime.utc(month.year, month.month, number),
                         selected: selected,
-                        dates: dates,
+                        markers: markers,
                         onDay: onDay,
-                        color: color,
                       )
                     else
                       const SizedBox(height: 44),
@@ -387,21 +457,22 @@ class _Day extends StatelessWidget {
   const _Day({
     required this.day,
     required this.selected,
-    required this.dates,
+    required this.markers,
     required this.onDay,
-    required this.color,
   });
 
   final DateTime day;
   final DateTime selected;
-  final Set<DateTime> dates;
+  final Map<DateTime, Set<bool>> markers;
   final ValueChanged<DateTime> onDay;
-  final ColorScheme color;
 
   @override
   Widget build(BuildContext context) {
     final active = selected == day;
-    final hasEvents = dates.contains(day);
+    if (day.year < 1 || day.year > 9999) return const SizedBox(height: 44);
+    final color = Theme.of(context).colorScheme;
+    final kinds = markers[day] ?? const <bool>{};
+    final hasEvents = kinds.isNotEmpty;
     return Semantics(
       label: hasEvents
           ? tr(context, '{fecha}, con citas', {
@@ -427,15 +498,20 @@ class _Day extends StatelessWidget {
                 const SizedBox(height: 3),
                 SizedBox(
                   height: 4,
-                  width: 4,
-                  child: hasEvents
-                      ? DecoratedBox(
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      for (final anniversary in kinds)
+                        Container(
+                          width: 4,
+                          margin: const EdgeInsets.symmetric(horizontal: 1),
                           decoration: BoxDecoration(
-                            color: color.primary,
+                            color: anniversary ? color.tertiary : color.primary,
                             shape: BoxShape.circle,
                           ),
-                        )
-                      : null,
+                        ),
+                    ],
+                  ),
                 ),
               ],
             ),
