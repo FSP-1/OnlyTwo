@@ -26,6 +26,7 @@ class CoupleHomeScreen extends StatefulWidget {
     this.onGoals,
     this.onActivities,
     this.onTimeline,
+    this.onStatistics,
     this.clock = DateTime.now,
   });
 
@@ -39,6 +40,7 @@ class CoupleHomeScreen extends StatefulWidget {
   final VoidCallback? onGoals;
   final VoidCallback? onActivities;
   final VoidCallback? onTimeline;
+  final VoidCallback? onStatistics;
   final DateTime Function() clock;
 
   @override
@@ -347,6 +349,17 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                         title: 'Línea del tiempo',
                         detail: 'Vuestra historia',
                         onTap: widget.onTimeline!,
+                      ),
+                    ),
+                  if (active && widget.onStatistics != null)
+                    SizedBox(
+                      width: width,
+                      child: _Shortcut(
+                        icon: Icons.insights_outlined,
+                        retroGlyph: RetroGlyph.timeline,
+                        title: 'Estadísticas de pareja',
+                        detail: 'Resumen por año',
+                        onTap: widget.onStatistics!,
                       ),
                     ),
                   if (active && widget.onAlbum != null)

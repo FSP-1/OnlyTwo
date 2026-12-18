@@ -19,6 +19,7 @@ import '../chat/sync_control.dart';
 import '../couple/couple_activity.dart';
 import '../couple/shared_partner_profile.dart';
 import '../identity/local_identity_repository.dart';
+import '../statistics/relationship_statistics.dart';
 import '../timeline/relationship_milestone.dart';
 import 'pairing_protocol.dart';
 
@@ -750,6 +751,33 @@ class PairingRepository {
       wakeSync: true,
     );
   });
+
+  Future<RelationshipStatistics?> loadRelationshipStatistics() =>
+      _serial(() async {
+        final state = await _current();
+        final session = state.session;
+        if (session?.active != true) return null;
+        final activity = state.activity;
+        final ownWinsTie = session?.role == PairingRole.inviter;
+        final goals = activity
+            .goals(ownWinsTie: ownWinsTie)
+            .where((goal) => !goal.details.planning.wish)
+            .toList();
+        return RelationshipStatistics.fromDates(
+          appointments: activity
+              .calendarEvents(ownWinsTie: ownWinsTie)
+              .where((event) => !event.isAnniversary)
+              .map((event) => event.details.day),
+          photos: activity.albumPhotos().map(
+            (photo) => photo.createdAt.toLocal(),
+          ),
+          journalEntries: activity.journalEntries().map(
+            (entry) => entry.note.entryDate,
+          ),
+          goals: goals.length,
+          completedGoals: goals.where((goal) => goal.details.completed).length,
+        );
+      });
 
   Future<({bool active, List<RelationshipMilestone> milestones})>
   loadTimeline() => _serial(() async {

@@ -33,6 +33,7 @@ import 'features/onboarding/first_run_screen.dart';
 import 'features/pairing/pairing_repository.dart';
 import 'features/relationship/relationship_space.dart';
 import 'features/timeline/relationship_timeline_screen.dart';
+import 'features/statistics/relationship_statistics_screen.dart';
 import 'features/wifi_direct/wifi_direct_screen.dart';
 
 void main() {
@@ -194,6 +195,12 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
     });
   }
 
+  void _openStatistics() => Navigator.of(context).push<void>(
+    MaterialPageRoute(
+      builder: (_) => RelationshipStatisticsScreen(repository: _pairing),
+    ),
+  );
+
   void _openTimeline() => Navigator.of(context).push<void>(
     MaterialPageRoute(
       builder: (_) => RelationshipTimelineScreen(repository: _pairing),
@@ -267,6 +274,7 @@ class _OnlyTwoShellState extends State<_OnlyTwoShell> {
       onGoals: _openGoals,
       onActivities: _openActivities,
       onTimeline: _openTimeline,
+      onStatistics: _openStatistics,
     ),
     _Section.chat => PrivateChatScreen(
       repository: _pairing,
