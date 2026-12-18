@@ -62,5 +62,10 @@ class RelationshipStatistics {
   final int goals;
   final int completedGoals;
 
+  int get totalPhotos =>
+      byYear.values.fold(0, (total, year) => total + year.photos);
+  int get totalJournalEntries =>
+      byYear.values.fold(0, (total, year) => total + year.journalEntries);
+
   YearStatistics forYear(int year) => byYear[year] ?? emptyYear;
 }

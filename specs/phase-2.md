@@ -19,7 +19,7 @@ Cada fila se trabaja por separado, con `spec.md`, `plan.md` y `tasks.md`. La num
 | [034](034-cross-feature-integration/spec.md) | Cross-feature Integration | Asociar calendario, metas, recuerdos y diario por ID. Ejemplo de aceptación: planificar un viaje, añadir las fechas, guardar fotos y entradas y completar la meta. Resolver referencias rotas al borrar. |
 | [035](035-advanced-relationship-timeline/spec.md) | Advanced Relationship Timeline | Proyección de los datos originales. Agrupación y orden por fecha, filtros, hitos, destacados, vistas vertical, horizontal y tarjetas, navegación al origen, planes futuros y «Un día como hoy». |
 | [036](036-relationship-statistics/spec.md) | Relationship Statistics | Calcular cifras a partir de las fuentes existentes. Resumen anual y agregados para el inicio, con reglas claras de visibilidad. |
-| 037 | Advanced Couple Dashboard | Contador desde la fecha real, perfiles y estados, próximas citas y aniversarios, recuerdos, estadísticas y gestos rápidos. Bloques que se puedan ordenar y ocultar. |
+| [037](037-advanced-couple-dashboard/spec.md) | Advanced Couple Dashboard | Contador desde la fecha real, perfiles y estados, próximas citas y aniversarios, recuerdos, estadísticas y gestos rápidos. Bloques que se puedan ordenar y ocultar. |
 | 038 | Shared History Export | Exportar la historia en PDF generado en el dispositivo y mantener las opciones de copia cifrada en su flujo existente. |
 
 ## Criterios de implementación

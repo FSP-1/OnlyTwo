@@ -6,7 +6,11 @@ import '../../core/l10n/onlytwo_localization.dart';
 import '../appearance/appearance_settings.dart';
 import '../appearance/onlytwo_theme.dart';
 import '../appearance/retro_icon.dart';
+import '../calendar/shared_calendar_event.dart';
 import '../couple/couple_activity.dart';
+import 'couple_dashboard_data.dart';
+import 'dashboard_layout.dart';
+import 'dashboard_panels.dart';
 import '../couple/emotional_connection_sheet.dart';
 import '../identity/local_identity_repository.dart';
 import '../help/app_help.dart';
@@ -50,12 +54,47 @@ class CoupleHomeScreen extends StatefulWidget {
 class _CoupleHomeScreenState extends State<CoupleHomeScreen>
     with WidgetsBindingObserver, RelationshipUpdates<CoupleHomeScreen> {
   late Future<CoupleSummary> _summary = _load();
+  DashboardLayout _dashboardLayout = const DashboardLayout();
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     watchRelationship(widget.repository, _refresh);
+    _loadLayout();
+  }
+
+  Future<void> _loadLayout() async {
+    final layout = await DashboardLayout.load();
+    if (mounted) setState(() => _dashboardLayout = layout);
+  }
+
+  Future<void> _editLayout() async {
+    final layout = await editDashboardLayout(context, _dashboardLayout);
+    if (!mounted || layout == null) return;
+    try {
+      await layout.save();
+      if (mounted) setState(() => _dashboardLayout = layout);
+    } catch (_) {
+      if (mounted) _showFeedback('No se pudo guardar el cambio.');
+    }
+  }
+
+  void _showFeedback(String message) =>
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: CopyText(message)));
+
+  Future<void> _sendHug() async {
+    try {
+      await _sendGesture(CoupleGesture.hug);
+    } catch (_) {
+      if (mounted) _showFeedback('No se pudo guardar el cambio.');
+    }
+  }
+
+  Future<void> _sendGesture(CoupleGesture gesture) async {
+    await widget.repository.sendGesture(gesture);
+    if (mounted) _showFeedback('Gesto pendiente de compartir.');
   }
 
   @override
@@ -66,7 +105,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
 
   Future<CoupleSummary> _load() async {
     await widget.identity.load();
-    return widget.repository.loadCoupleSummary();
+    return widget.repository.loadCoupleSummary(includeDashboard: true);
   }
 
   Future<void> _refresh() async {
@@ -102,12 +141,7 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
       if (gesture == null) {
         await widget.repository.setMood(choice.mood, note: choice.note);
       } else {
-        await widget.repository.sendGesture(gesture);
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: CopyText('Gesto pendiente de compartir.')),
-          );
-        }
+        await _sendGesture(gesture);
       }
       if (mounted) await _refresh();
     } catch (_) {
@@ -176,6 +210,21 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
     final active = summary.stage == PairingStage.active;
     final pairing = summary.stage != PairingStage.idle && !active;
     final linkedAt = summary.linkedAt;
+    final dashboard = summary.dashboard;
+    final today = CalendarDetails.civilDay(widget.clock().toLocal());
+    final start = dashboard?.anniversary?.details.day;
+    final localName = summary.localProfile.displayName;
+    final peerName = summary.activity
+        .sharedProfile(incoming: true)
+        ?.profile
+        .name;
+    final togetherDays = start == null ? null : today.difference(start).inDays;
+    final months = start == null
+        ? 0
+        : completedRelationshipMonths(start, today);
+    final years = months ~/ 12;
+    final remainder = months % 12;
+
     final days = linkedAt == null ? null : _daysSince(linkedAt, widget.clock());
     final theme = Theme.of(context);
     final classic =
@@ -209,7 +258,53 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
                 ),
               ),
               const SizedBox(height: 8),
-              if (active && linkedAt != null && days != null) ...[
+              if (active &&
+                  localName.isNotEmpty &&
+                  peerName != null &&
+                  peerName.isNotEmpty)
+                Text(
+                  tr(context, '{local} y {pareja}', {
+                    'local': localName,
+                    'pareja': peerName,
+                  }),
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleMedium,
+                ),
+              if (active && start != null && togetherDays != null) ...[
+                Text(
+                  tr(
+                    context,
+                    togetherDays == 1 ? '1 día juntos' : '{n} días juntos',
+                    {
+                      'n': MaterialLocalizations.of(context)
+                          .formatDecimal(togetherDays < 0 ? 0 : togetherDays),
+                    },
+                  ),
+                  style: theme.textTheme.headlineSmall,
+                  textAlign: TextAlign.center,
+                ),
+                if (months > 0)
+                  Text(
+                    [
+                      if (years > 0)
+                        tr(context, years == 1 ? '1 año' : '{n} años', {
+                          'n': years,
+                        }),
+                      if (remainder > 0)
+                        tr(context, remainder == 1 ? '1 mes' : '{n} meses', {
+                          'n': remainder,
+                        }),
+                    ].join(' · '),
+                    textAlign: TextAlign.center,
+                  ),
+                Text(
+                  tr(context, 'Desde el {fecha}', {
+                    'fecha': MaterialLocalizations.of(context)
+                        .formatFullDate(start),
+                  }),
+                  textAlign: TextAlign.center,
+                ),
+              ] else if (active && linkedAt != null && days != null) ...[
                 Text(
                   tr(
                     context,
@@ -263,12 +358,39 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
             ],
           ),
         ),
-        if (active) ...[
-          const SizedBox(height: 16),
-          _MoodCard(
-            activity: summary.activity,
-            onEdit: () => _chooseMood(summary.activity),
+        if (active && dashboard != null) ...[
+          Align(
+            alignment: AlignmentDirectional.centerEnd,
+            child: TextButton.icon(
+              onPressed: _editLayout,
+              icon: const Icon(Icons.tune),
+              label: const CopyText('Personalizar Inicio'),
+            ),
           ),
+          for (final block in _dashboardLayout.order)
+            if (!_dashboardLayout.hidden.contains(block)) ...[
+              const SizedBox(height: 12),
+              switch (block) {
+                DashboardBlock.mood => _MoodCard(
+                  activity: summary.activity,
+                  onEdit: () => _chooseMood(summary.activity),
+                  onHug: _sendHug,
+                ),
+                DashboardBlock.calendar => DashboardDates(
+                  data: dashboard,
+                  today: today,
+                  onCalendar: widget.onCalendar,
+                ),
+                DashboardBlock.statistics => DashboardCounts(
+                  data: dashboard,
+                  onStatistics: widget.onStatistics,
+                ),
+                DashboardBlock.memories => DashboardMemories(
+                  data: dashboard,
+                  onAlbum: widget.onAlbum,
+                ),
+              },
+            ],
         ],
         if (active || summary.archivedRelationships > 0) ...[
           const SizedBox(height: 20),
@@ -403,10 +525,15 @@ class _CoupleHomeScreenState extends State<CoupleHomeScreen>
 }
 
 class _MoodCard extends StatelessWidget {
-  const _MoodCard({required this.activity, required this.onEdit});
+  const _MoodCard({
+    required this.activity,
+    required this.onEdit,
+    required this.onHug,
+  });
 
   final CoupleActivity activity;
   final VoidCallback onEdit;
+  final VoidCallback onHug;
 
   Widget _status(
     BuildContext context,
@@ -487,9 +614,20 @@ class _MoodCard extends StatelessWidget {
           const SizedBox(height: 8),
           Align(
             alignment: Alignment.centerLeft,
-            child: OutlinedButton(
-              onPressed: onEdit,
-              child: const CopyText('Editar mi estado'),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton(
+                  onPressed: onEdit,
+                  child: const CopyText('Editar mi estado'),
+                ),
+                FilledButton.icon(
+                  onPressed: onHug,
+                  icon: Icon(gestureIcon(CoupleGesture.hug)),
+                  label: const CopyText('Enviar un abrazo'),
+                ),
+              ],
             ),
           ),
         ],

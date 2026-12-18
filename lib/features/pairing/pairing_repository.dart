@@ -7,6 +7,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
+import '../home/couple_dashboard_data.dart';
 import '../integration/shared_item_link.dart';
 import '../../core/communication/encrypted_transport_frame.dart';
 import '../album/album_organization.dart';
@@ -66,6 +67,7 @@ typedef CoupleSummary = ({
   int archivedRelationships,
   CoupleActivity activity,
   LocalProfile localProfile,
+  CoupleDashboardData? dashboard,
 });
 
 class PairingRepository {
@@ -96,27 +98,31 @@ class PairingRepository {
 
   Future<PairingView> load() => _serial(() async => _view(await _current()));
 
-  Future<CoupleSummary> loadCoupleSummary() => _serial(() async {
-    final state = await _current();
-    final session = state.session;
-    final stage = switch (session) {
-      null => PairingStage.idle,
-      _Session(active: true) => PairingStage.active,
-      _Session(response: null) => PairingStage.waitingForResponse,
-      _Session(proof: null) => PairingStage.verify,
-      _ => PairingStage.awaitingConfirmation,
-    };
-    return (
-      stage: stage,
-      linkedAt: session?.linkedAt,
-      pendingMessages: state.messages
-          .where((message) => !message.incoming && message.needsSync)
-          .length,
-      archivedRelationships: state.archives.length,
-      activity: state.activity,
-      localProfile: await _identity.load(),
-    );
-  });
+  Future<CoupleSummary> loadCoupleSummary({bool includeDashboard = false}) =>
+      _serial(() async {
+        final state = await _current();
+        final session = state.session;
+        final stage = switch (session) {
+          null => PairingStage.idle,
+          _Session(active: true) => PairingStage.active,
+          _Session(response: null) => PairingStage.waitingForResponse,
+          _Session(proof: null) => PairingStage.verify,
+          _ => PairingStage.awaitingConfirmation,
+        };
+        return (
+          stage: stage,
+          linkedAt: session?.linkedAt,
+          pendingMessages: state.messages
+              .where((message) => !message.incoming && message.needsSync)
+              .length,
+          archivedRelationships: state.archives.length,
+          activity: state.activity,
+          localProfile: await _identity.load(),
+          dashboard: includeDashboard && session?.active == true
+              ? _dashboard(state.activity, session!.role == PairingRole.inviter)
+              : null,
+        );
+      });
 
   Future<PairingView> begin() => _serial(() async {
     final state = await _current();
@@ -759,25 +765,46 @@ class PairingRepository {
         if (session?.active != true) return null;
         final activity = state.activity;
         final ownWinsTie = session?.role == PairingRole.inviter;
-        final goals = activity
-            .goals(ownWinsTie: ownWinsTie)
-            .where((goal) => !goal.details.planning.wish)
-            .toList();
-        return RelationshipStatistics.fromDates(
-          appointments: activity
-              .calendarEvents(ownWinsTie: ownWinsTie)
-              .where((event) => !event.isAnniversary)
-              .map((event) => event.details.day),
-          photos: activity.albumPhotos().map(
-            (photo) => photo.createdAt.toLocal(),
-          ),
-          journalEntries: activity.journalEntries().map(
-            (entry) => entry.note.entryDate,
-          ),
-          goals: goals.length,
-          completedGoals: goals.where((goal) => goal.details.completed).length,
+        return _statistics(
+          activity,
+          ownWinsTie,
+          activity.calendarEvents(ownWinsTie: ownWinsTie),
+          activity.albumPhotos(),
         );
       });
+
+  CoupleDashboardData _dashboard(CoupleActivity activity, bool ownWinsTie) {
+    final events = activity.calendarEvents(ownWinsTie: ownWinsTie);
+    final photos = activity.albumPhotos();
+    return CoupleDashboardData(
+      events: events,
+      recentPhotos: photos.take(3).toList(growable: false),
+      statistics: _statistics(activity, ownWinsTie, events, photos),
+    );
+  }
+
+  RelationshipStatistics _statistics(
+    CoupleActivity activity,
+    bool ownWinsTie,
+    List<SharedCalendarEvent> events,
+    List<AlbumPhoto> photos,
+  ) {
+    final goals = activity
+        .goals(ownWinsTie: ownWinsTie)
+        .where((goal) => !goal.details.planning.wish)
+        .toList();
+    return RelationshipStatistics.fromDates(
+      appointments: events
+          .where((event) => !event.isAnniversary)
+          .map((event) => event.details.day),
+      photos: photos.map((photo) => photo.createdAt.toLocal()),
+      journalEntries: activity.journalEntries().map(
+        (entry) => entry.note.entryDate,
+      ),
+      goals: goals.length,
+      completedGoals: goals.where((goal) => goal.details.completed).length,
+    );
+  }
 
   Future<({bool active, List<RelationshipMilestone> milestones})>
   loadTimeline() => _serial(() async {
