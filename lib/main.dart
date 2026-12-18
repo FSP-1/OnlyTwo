@@ -43,6 +43,12 @@ void main() {
     );
     yield LicenseEntryWithLineBreaks(['Press Start 2P'], license);
   });
+  LicenseRegistry.addLicense(() async* {
+    final license = await rootBundle.loadString(
+      'assets/fonts/Roboto-PDF-LICENSE.txt',
+    );
+    yield LicenseEntryWithLineBreaks(['Roboto'], license);
+  });
   runApp(const OnlyTwoApp());
 }
 

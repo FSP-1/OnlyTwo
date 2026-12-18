@@ -2,7 +2,7 @@
 
 OnlyTwo es un espacio privado para dos personas en Android. Funciona sin cuentas en la nube ni servidores propios. Los móviles se vinculan directamente y conservan sus datos en el dispositivo.
 
-Versión de desarrollo **1.1.0+2**. La [guía de la fase 2](specs/phase-2.md) recoge los incrementos de la 1.1 y el orden de las siguientes funcionalidades.
+Versión **1.1.0+2**, identificada por el tag anotado de Git **v1.1**. La [guía de la fase 2](specs/phase-2.md) recoge los incrementos de la 1.1 y el orden de las siguientes funcionalidades.
 
 ## Cómo funciona
 
@@ -25,6 +25,7 @@ La compilación de depuración también permite probar SMS cifrados. Un mensaje 
 | Metas | Separar metas y deseos, ver el progreso y añadir categoría, prioridad o fecha límite. |
 | Recuerdos | Importar varias fotos desde el móvil, compartir álbumes y abrir las fotos en un visor ampliable. Los favoritos se guardan en cada móvil. |
 | Línea del tiempo | Recorrer los hitos y los recuerdos de la relación en vista vertical u horizontal, con filtros. |
+| Exportación PDF | En **Ajustes → Copia de seguridad**, elige una relación activa o archivada y guarda su historial compartido en un PDF local. El archivo se guarda sin cifrar y excluye las entradas privadas y los mensajes en cola. |
 
 ## Stack
 
@@ -88,7 +89,7 @@ flutter run
 flutter build apk --debug
 ```
 
-El APK para pruebas internas se genera en `build/app/outputs/flutter-apk/app-debug.apk`. El tag anotado `v1.0` corresponde a la entrega anterior, versión de app `1.0.0+1`. Usa `git show v1.0` para consultar la descripción de esa entrega.
+El APK para pruebas internas se genera en `build/app/outputs/flutter-apk/app-debug.apk`. El tag anotado `v1.1` incluye el inicio avanzado, las estadísticas de pareja y la exportación del historial compartido en PDF. Consulta la nota de la versión con `git show v1.1`.
 
 Siguen pendientes las pruebas de SMS, Bluetooth y Wi-Fi Direct en ambos sentidos con dos Android reales, así como la entrega de recordatorios tras reiniciar un móvil.
 
@@ -97,3 +98,4 @@ Siguen pendientes las pruebas de SMS, Bluetooth y Wi-Fi Direct en ambos sentidos
 - [Hoja de ruta](specs/roadmap.md) y [guía de la fase 2](specs/phase-2.md).
 - [Spec 033 · Preguntas y actividades](specs/033-couple-questions-activities/spec.md), [plan](specs/033-couple-questions-activities/plan.md) y [tareas](specs/033-couple-questions-activities/tasks.md).
 - [Spec 022 · Release & Distribution](specs/022-release-distribution/spec.md), [plan](specs/022-release-distribution/plan.md) y [tareas](specs/022-release-distribution/tasks.md).
+- [Spec 038 · Exportación del historial compartido en PDF](specs/038-shared-history-pdf/spec.md), [plan](specs/038-shared-history-pdf/plan.md) y [tareas](specs/038-shared-history-pdf/tasks.md).

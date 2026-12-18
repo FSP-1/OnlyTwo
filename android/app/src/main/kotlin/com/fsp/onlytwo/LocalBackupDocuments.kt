@@ -34,7 +34,11 @@ internal class LocalBackupDocuments(
                     if (contents == null || contents.isEmpty() || contents.size > MAX_BYTES || name.isNullOrBlank()) {
                         result.error("size", "El archivo supera el límite o no tiene contenido.", null)
                     } else {
-                        val mime = if (name.endsWith(".json")) "application/json" else "application/octet-stream"
+                        val mime = when {
+                            name.endsWith(".pdf") -> "application/pdf"
+                            name.endsWith(".json") -> "application/json"
+                            else -> "application/octet-stream"
+                        }
                         val intent = Intent(Intent.ACTION_CREATE_DOCUMENT)
                             .setType(mime)
                             .putExtra(Intent.EXTRA_TITLE, name)

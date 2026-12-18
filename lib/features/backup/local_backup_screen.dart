@@ -8,6 +8,7 @@ import '../../core/l10n/onlytwo_localization.dart';
 import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
 import 'local_backup.dart';
+import 'shared_history_pdf.dart';
 
 class LocalBackupScreen extends StatefulWidget {
   const LocalBackupScreen({super.key, required this.repository});
@@ -82,6 +83,75 @@ class _LocalBackupScreenState extends State<LocalBackupScreen> {
         : null;
   }
 
+  Future<String?> _exportPdf() async {
+    final snapshots = await widget.repository.loadHistorySnapshots();
+    if (!mounted) return null;
+    if (snapshots.isEmpty) return 'Todavía no hay historial para exportar.';
+
+    final dates = MaterialLocalizations.of(context);
+    final messages = Localizations.of<OnlyTwoLocalization>(
+      context,
+      OnlyTwoLocalization,
+    )?.messages;
+    var index = 0;
+    final chosen = await showDialog<ArchivedRelationship>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) => AlertDialog(
+          scrollable: true,
+          title: const CopyText('Exportar historial en PDF'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const CopyText(
+                'Cualquiera que abra el archivo podrá leer su contenido.',
+              ),
+              const SizedBox(height: 12),
+              DropdownButton<int>(
+                isExpanded: true,
+                value: index,
+                items: [
+                  for (final (position, snapshot) in snapshots.indexed)
+                    DropdownMenuItem(
+                      value: position,
+                      child: Text(
+                        snapshot.capturedWhileActive
+                            ? tr(context, 'Relación activa')
+                            : '${tr(context, 'Relación archivada')} · ${dates.formatCompactDate(snapshot.endedAt)} ${dates.formatTimeOfDay(TimeOfDay.fromDateTime(snapshot.endedAt))}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                ],
+                onChanged: (value) {
+                  if (value != null) update(() => index = value);
+                },
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const CopyText('Cancelar'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, snapshots[index]),
+              child: const CopyText('Exportar PDF'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (!mounted || chosen == null) return null;
+    final pdf = await SharedHistoryPdf.build(
+      chosen,
+      translate: (label) => messages?[label] ?? label,
+      formatDate: dates.formatCompactDate,
+    );
+    return await _save('OnlyTwo-historial.pdf', pdf) ? 'PDF guardado.' : null;
+  }
+
   Future<String?> _createBackup() async {
     final password = await _askPassword(creating: true);
     if (!mounted || password == null) return null;
@@ -135,6 +205,14 @@ class _LocalBackupScreenState extends State<LocalBackupScreen> {
     body: ListView(
       padding: const EdgeInsets.all(16),
       children: [
+        ListTile(
+          leading: const Icon(Icons.picture_as_pdf_outlined),
+          title: const CopyText('Exportar historial en PDF'),
+          subtitle: const CopyText(
+            'Documento del historial compartido de una relación.',
+          ),
+          onTap: _busy ? null : () => _run(_exportPdf),
+        ),
         ListTile(
           leading: const Icon(Icons.file_download_outlined),
           title: const CopyText('Exportar datos en JSON'),

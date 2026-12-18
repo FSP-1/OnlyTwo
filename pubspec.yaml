@@ -43,6 +43,7 @@ dependencies:
   uuid: ^4.7.0
   cryptography: ^2.9.0
   nes_ui: ^0.32.0
+  pdf: ^3.14.0
 dev_dependencies:
   flutter_test:
     sdk: flutter
@@ -68,6 +69,8 @@ flutter:
   # the material Icons class.
   uses-material-design: true
   assets:
+    - assets/fonts/Roboto-PDF-Regular.ttf
+    - assets/fonts/Roboto-PDF-LICENSE.txt
     - assets/i18n/onlytwo_en.json
     - assets/fonts/PressStart2P-OFL.txt
   fonts:

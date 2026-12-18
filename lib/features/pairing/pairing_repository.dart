@@ -1561,22 +1561,24 @@ class PairingRepository {
 
   static const _historyFormat = 'onlytwo-history-v1';
 
-  Future<String> exportHistory() => _serial(() async {
-    final state = await _current();
-    final session = state.session;
-    return jsonEncode({
+  Future<List<ArchivedRelationship>> loadHistorySnapshots() =>
+      _serial(() async => _historySnapshots(await _current()));
+
+  List<ArchivedRelationship> _historySnapshots(_Lifecycle state) => [
+    if (state.session case final session? when session.active)
+      _historyEntry(state, session, capturedWhileActive: true),
+    ...state.archives,
+  ];
+
+  Future<String> exportHistory() => _serial(
+    () async => jsonEncode({
       'format': _historyFormat,
       'relationships': [
-        if (session?.active == true)
-          _historyEntry(
-            state,
-            session!,
-            capturedWhileActive: true,
-          )._toJson(portable: true),
-        for (final archive in state.archives) archive._toJson(portable: true),
+        for (final snapshot in _historySnapshots(await _current()))
+          snapshot._toJson(portable: true),
       ],
-    });
-  });
+    }),
+  );
 
   Future<int> restoreHistory(String contents) => _serial(() async {
     final document = jsonDecode(contents);
