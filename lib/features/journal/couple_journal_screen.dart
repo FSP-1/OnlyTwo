@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../integration/item_links_button.dart';
+import '../integration/shared_item_link.dart';
 import '../../core/l10n/onlytwo_localization.dart';
 
 import '../album/album_photo.dart';
@@ -111,6 +113,15 @@ class _CoupleJournalScreenState extends State<CoupleJournalScreen>
         builder: (_) => JournalReadingPage(
           entry: entry,
           photo: photo,
+          links: widget.repository == null || entry.localOnly
+              ? null
+              : ItemLinksButton(
+                  repository: widget.repository!,
+                  item: (
+                    ref: (kind: SharedItemKind.journal, id: entry.id),
+                    title: journalTitle(context, entry.note),
+                  ),
+                ),
           editable: editable && !entry.incoming,
         ),
       ),

@@ -7,6 +7,7 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:uuid/uuid.dart';
 
+import '../integration/shared_item_link.dart';
 import '../../core/communication/encrypted_transport_frame.dart';
 import '../album/album_organization.dart';
 import '../album/album_photo.dart';
@@ -317,6 +318,106 @@ class PairingRepository {
 
   Future<CoupleActivity> loadCoupleActivity() =>
       _serial(() async => (await _current()).activity);
+
+  Future<({List<DatedSharedItem> linked, List<DatedSharedItem> available})>
+  loadItemLinks(SharedItemRef origin) => _serial(() async {
+    final state = await _current();
+    final items = _sharedItems(state);
+    if (!items.any((item) => item.ref == origin)) {
+      return (linked: <DatedSharedItem>[], available: <DatedSharedItem>[]);
+    }
+    final linked = <DatedSharedItem>[];
+    final available = <DatedSharedItem>[];
+    for (final item in items) {
+      if (item.ref.kind == origin.kind) continue;
+      final scope = SharedItemLink(origin, item.ref).scope;
+      final event = _linkEvent(state, scope);
+      (event?.value == 1 ? linked : available).add(item);
+    }
+    return (linked: linked, available: available);
+  });
+
+  Future<void> setItemLink(
+    SharedItemRef origin,
+    SharedItemRef destination, {
+    required bool linked,
+  }) => _serial(() async {
+    final state = await _current();
+    final items = _sharedItems(state).map((item) => item.ref).toSet();
+    if (origin.kind == destination.kind ||
+        !items.contains(origin) ||
+        !items.contains(destination)) {
+      throw const TransportException(
+        'Uno de los elementos ya no está disponible.',
+      );
+    }
+    final link = SharedItemLink(origin, destination);
+    final previous = _linkEvent(state, link.scope);
+    if ((previous?.value == 1) == linked) return;
+    final revision = (previous?.revision ?? 0) + 1;
+    if (revision > 0xffffffff) {
+      throw const TransportException(
+        'Este vínculo agotó su contador de cambios.',
+      );
+    }
+    final event = CoupleEvent(
+      id: const Uuid().v4(),
+      revision: revision,
+      value: linked ? 1 : 0,
+      link: link,
+    );
+    await _write(
+      state.withActivity(
+        state.activity.set(event, incoming: false, pending: true),
+      ),
+      wakeSync: true,
+    );
+  });
+
+  CoupleEvent? _linkEvent(_Lifecycle state, String scope) {
+    final own = state.activity.own[scope]?.event;
+    final peer = state.activity.peer[scope]?.event;
+    if (own == null) return peer;
+    if (peer == null) return own;
+    if (own.revision == peer.revision) {
+      return state.session?.role == PairingRole.inviter ? own : peer;
+    }
+    return own.revision > peer.revision ? own : peer;
+  }
+
+  List<DatedSharedItem> _sharedItems(_Lifecycle state) {
+    if (state.session?.active != true) return const [];
+    final activity = state.activity;
+    final ownWinsTie = state.session?.role == PairingRole.inviter;
+    return [
+      for (final event in activity.calendarEvents(ownWinsTie: ownWinsTie))
+        (
+          ref: (kind: SharedItemKind.calendar, id: event.id),
+          title: event.details.title,
+          date: event.details.day,
+        ),
+      for (final goal in activity.goals(ownWinsTie: ownWinsTie))
+        (
+          ref: (kind: SharedItemKind.goal, id: goal.id),
+          title: goal.details.title,
+          date: goal.details.planning.due,
+        ),
+      for (final photo in activity.albumPhotos())
+        (
+          ref: (kind: SharedItemKind.photo, id: photo.id),
+          title: photo.caption,
+          date: photo.createdAt,
+        ),
+      for (final entry in activity.journalEntries())
+        (
+          ref: (kind: SharedItemKind.journal, id: entry.id),
+          title: entry.note.details.title.isEmpty
+              ? entry.note.text
+              : entry.note.details.title,
+          date: entry.note.entryDate,
+        ),
+    ];
+  }
 
   Future<SharedAlbum> loadAlbum() => _serial(() async {
     final state = await _current();

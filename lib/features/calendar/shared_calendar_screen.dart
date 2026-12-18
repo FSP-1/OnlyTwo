@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../integration/item_links_button.dart';
+import '../integration/shared_item_link.dart';
 import '../../core/l10n/onlytwo_localization.dart';
 import '../help/app_help.dart';
 import '../pairing/pairing_repository.dart';
@@ -248,38 +250,50 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
               ? tr(context, 'Aniversario')
               : event.details.title,
         ),
-        trailing: event.isAnniversary
-            ? IconButton(
-                onPressed: _busy ? null : () => _anniversary(event),
-                icon: const Icon(Icons.edit_outlined),
-                tooltip: tr(context, 'Editar aniversario'),
-              )
-            : PopupMenuButton<_EventAction>(
-                tooltip: tr(context, 'Opciones de {titulo}', {
-                  'titulo': event.details.title,
-                }),
-                enabled: !_busy,
-                onSelected: (action) => switch (action) {
-                  _EventAction.edit => _edit(event),
-                  _EventAction.delete => _delete(event),
-                  _EventAction.reminder => _reminder(event),
-                },
-                itemBuilder: (_) => [
-                  const PopupMenuItem(
-                    value: _EventAction.edit,
-                    child: CopyText('Editar'),
-                  ),
-                  if (widget.reminders != null)
-                    const PopupMenuItem(
-                      value: _EventAction.reminder,
-                      child: CopyText('Recordatorio local'),
-                    ),
-                  const PopupMenuItem(
-                    value: _EventAction.delete,
-                    child: CopyText('Eliminar'),
-                  ),
-                ],
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ItemLinksButton(
+              repository: widget.repository,
+              item: (
+                ref: (kind: SharedItemKind.calendar, id: event.id),
+                title: event.details.title,
               ),
+            ),
+            event.isAnniversary
+                ? IconButton(
+                    onPressed: _busy ? null : () => _anniversary(event),
+                    icon: const Icon(Icons.edit_outlined),
+                    tooltip: tr(context, 'Editar aniversario'),
+                  )
+                : PopupMenuButton<_EventAction>(
+                    tooltip: tr(context, 'Opciones de {titulo}', {
+                      'titulo': event.details.title,
+                    }),
+                    enabled: !_busy,
+                    onSelected: (action) => switch (action) {
+                      _EventAction.edit => _edit(event),
+                      _EventAction.delete => _delete(event),
+                      _EventAction.reminder => _reminder(event),
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: _EventAction.edit,
+                        child: CopyText('Editar'),
+                      ),
+                      if (widget.reminders != null)
+                        const PopupMenuItem(
+                          value: _EventAction.reminder,
+                          child: CopyText('Recordatorio local'),
+                        ),
+                      const PopupMenuItem(
+                        value: _EventAction.delete,
+                        child: CopyText('Eliminar'),
+                      ),
+                    ],
+                  ),
+          ],
+        ),
       );
 
   @override

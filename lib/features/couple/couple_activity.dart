@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:uuid/uuid.dart';
 
+import '../integration/shared_item_link.dart';
 import '../album/album_organization.dart';
 import '../album/album_photo.dart';
 import '../calendar/shared_calendar_event.dart';
@@ -60,6 +61,7 @@ class CoupleEvent {
     this.target,
     this.moodNote = '',
     this.gestureAt,
+    this.link,
   }) : isCalendar = false,
        details = null,
        isAlbum = false,
@@ -78,6 +80,7 @@ class CoupleEvent {
     this.details,
   }) : moodNote = '',
        gestureAt = null,
+       link = null,
        isCalendar = true,
        value = details == null ? 0 : 1,
        isAlbum = false,
@@ -97,6 +100,7 @@ class CoupleEvent {
     this.revision = 1,
   }) : moodNote = '',
        gestureAt = null,
+       link = null,
        isCalendar = false,
        details = null,
        isAlbum = true,
@@ -114,6 +118,7 @@ class CoupleEvent {
     this.journalNote,
   }) : moodNote = '',
        gestureAt = null,
+       link = null,
        isCalendar = false,
        details = null,
        isAlbum = false,
@@ -132,6 +137,7 @@ class CoupleEvent {
     this.goalDetails,
   }) : moodNote = '',
        gestureAt = null,
+       link = null,
        isCalendar = false,
        details = null,
        isAlbum = false,
@@ -150,6 +156,7 @@ class CoupleEvent {
     required AlbumCollectionChange change,
   }) : moodNote = '',
        gestureAt = null,
+       link = null,
        albumChange = change,
        value = 0,
        isCalendar = false,
@@ -176,6 +183,7 @@ class CoupleEvent {
   static const _collectionType = 11;
   static const _moodNoteType = 12;
   static const _gestureType = 13;
+  static const _linkType = 14;
   static const _headerLength = 23;
   static const _uuidLength = 16;
 
@@ -198,6 +206,7 @@ class CoupleEvent {
   final AlbumCollectionChange? albumChange;
   final String moodNote;
   final int? gestureAt;
+  final SharedItemLink? link;
 
   CoupleGesture? get gesture =>
       gestureAt == null ? null : CoupleGesture.values[value];
@@ -205,7 +214,7 @@ class CoupleEvent {
   bool get isSharedAlbum => (isAlbum && !isProfile) || albumChange != null;
 
   bool get requiresNearby =>
-      isAlbum || albumChange != null || isJournal || isGoal;
+      isAlbum || albumChange != null || isJournal || isGoal || link != null;
 
   static String goalScope(String id) => 'goal:$id';
 
@@ -220,6 +229,7 @@ class CoupleEvent {
       'collection:$id:${photoId ?? ''}';
 
   String get scope {
+    if (link case final link?) return link.scope;
     if (gestureAt != null) return 'gesture:$id';
     if (albumChange case final change?) {
       return collectionScope(target!, change.photoId);
@@ -365,6 +375,32 @@ class CoupleEvent {
           target: Uuid.unparse(bytes, offset: _headerLength),
           journalNote: note,
         );
+      case _linkType when bytes.length == _headerLength + 34 && value <= 1:
+        final first = bytes[_headerLength];
+        final second = bytes[_headerLength + 17];
+        final kinds = SharedItemKind.values;
+        if (first >= kinds.length ||
+            second >= kinds.length ||
+            first == second ||
+            !_isUuid(bytes, _headerLength + 1) ||
+            !_isUuid(bytes, _headerLength + 18)) {
+          return null;
+        }
+        return CoupleEvent(
+          id: Uuid.unparse(bytes),
+          revision: revision,
+          value: value,
+          link: SharedItemLink(
+            (
+              kind: kinds[first],
+              id: Uuid.unparse(bytes, offset: _headerLength + 1),
+            ),
+            (
+              kind: kinds[second],
+              id: Uuid.unparse(bytes, offset: _headerLength + 18),
+            ),
+          ),
+        );
       case _collectionType
           when bytes.length >= _headerLength + _uuidLength &&
               _isUuid(bytes, _headerLength):
@@ -433,6 +469,15 @@ class CoupleEvent {
 
   Uint8List encode() {
     final targetId = target;
+    final relation = link;
+    final linkBytes = relation == null
+        ? const <int>[]
+        : [
+            relation.first.kind.index,
+            ...Uuid.parse(relation.first.id),
+            relation.second.kind.index,
+            ...Uuid.parse(relation.second.id),
+          ];
     final calendar = details;
     final part = albumPart;
     final note = journalNote;
@@ -457,13 +502,16 @@ class CoupleEvent {
           (part == null ? 0 : 1 + part.bytes.length) +
           (note == null ? 0 : 4 + journalPayload.length) +
           goalPayload.length +
+          linkBytes.length +
           collectionBytes.length +
           emotionalNote.length +
           (gestureSeconds == null ? 0 : 4),
     );
     bytes.setRange(0, _uuidLength, Uuid.parse(id));
     bytes[16] = _marker;
-    bytes[17] = gestureSeconds != null
+    bytes[17] = relation != null
+        ? _linkType
+        : gestureSeconds != null
         ? _gestureType
         : emotionalNote.isNotEmpty
         ? _moodNoteType
@@ -498,6 +546,7 @@ class CoupleEvent {
     if (emotionalNote.isNotEmpty) {
       bytes.setRange(dataOffset, bytes.length, emotionalNote);
     }
+    if (relation != null) bytes.setRange(dataOffset, bytes.length, linkBytes);
     if (collectionBytes.isNotEmpty) {
       bytes.setRange(dataOffset, bytes.length, collectionBytes);
     }

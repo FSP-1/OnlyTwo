@@ -3,6 +3,8 @@ import 'dart:convert';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../integration/item_links_button.dart';
+import '../integration/shared_item_link.dart';
 import '../../core/l10n/onlytwo_localization.dart';
 
 import '../../core/device/local_photo_picker.dart';
@@ -251,6 +253,13 @@ class _SharedAlbumScreenState extends State<SharedAlbumScreen>
               child: AlbumBrowser(
                 photos: album.photos,
                 organization: album.organization,
+                photoAction: (photo) => ItemLinksButton(
+                  repository: widget.repository,
+                  item: (
+                    ref: (kind: SharedItemKind.photo, id: photo.id),
+                    title: albumPhotoTitle(context, photo),
+                  ),
+                ),
                 onRefresh: () async {
                   await _change(() async {});
                 },

@@ -23,6 +23,7 @@ class AlbumBrowser extends StatefulWidget {
     this.onRefresh,
     this.onRemove,
     this.onFavorite,
+    this.photoAction,
     this.onEdit,
     this.onDelete,
     this.onAdd,
@@ -34,6 +35,7 @@ class AlbumBrowser extends StatefulWidget {
   final Future<void> Function()? onRefresh;
   final Future<void> Function(AlbumPhoto)? onRemove;
   final Future<void> Function(AlbumPhoto, bool)? onFavorite;
+  final Widget Function(AlbumPhoto)? photoAction;
   final Future<void> Function(AlbumCollection?)? onEdit;
   final Future<void> Function(AlbumCollection)? onDelete;
   final Future<bool> Function(AlbumCollection, Set<String>)? onAdd;
@@ -166,6 +168,7 @@ class _AlbumBrowserState extends State<AlbumBrowser> {
         favorites: organization.favorites,
         onRemove: widget.onRemove,
         onFavorite: widget.onFavorite,
+        photoAction: widget.photoAction,
       );
     }
     final refresh = widget.onRefresh;
@@ -264,22 +267,25 @@ String albumPhotoTitle(BuildContext context, AlbumPhoto photo) =>
     ? tr(context, photo.incoming ? 'Foto de tu pareja' : 'Tu foto')
     : photo.caption;
 
-Future<void> _openPhoto(BuildContext context, AlbumPhoto photo) =>
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(
-        builder: (context) => Scaffold(
-          appBar: AppBar(title: Text(albumPhotoTitle(context, photo))),
-          body: SafeArea(
-            child: SizedBox.expand(
-              child: InteractiveViewer(
-                maxScale: 4,
-                child: albumImage(photo.image),
-              ),
-            ),
-          ),
+Future<void> _openPhoto(
+  BuildContext context,
+  AlbumPhoto photo,
+  Widget? action,
+) => Navigator.of(context).push(
+  MaterialPageRoute<void>(
+    builder: (context) => Scaffold(
+      appBar: AppBar(
+        title: Text(albumPhotoTitle(context, photo)),
+        actions: [?action],
+      ),
+      body: SafeArea(
+        child: SizedBox.expand(
+          child: InteractiveViewer(maxScale: 4, child: albumImage(photo.image)),
         ),
       ),
-    );
+    ),
+  ),
+);
 
 Widget albumImage(Uint8List bytes, {BoxFit fit = BoxFit.contain}) =>
     Image.memory(
@@ -295,6 +301,7 @@ class _PhotoGrid extends StatelessWidget {
     required this.favorites,
     this.onRemove,
     this.onFavorite,
+    this.photoAction,
     this.selected,
     this.onSelect,
   });
@@ -305,6 +312,7 @@ class _PhotoGrid extends StatelessWidget {
   final ValueChanged<AlbumPhoto>? onSelect;
   final Future<void> Function(AlbumPhoto)? onRemove;
   final Future<void> Function(AlbumPhoto, bool)? onFavorite;
+  final Widget Function(AlbumPhoto)? photoAction;
 
   @override
   Widget build(BuildContext context) {
@@ -338,7 +346,11 @@ class _PhotoGrid extends StatelessWidget {
                   children: [
                     InkWell(
                       onTap: selected == null
-                          ? () => _openPhoto(context, photo)
+                          ? () => _openPhoto(
+                              context,
+                              photo,
+                              photoAction?.call(photo),
+                            )
                           : onSelect == null
                           ? null
                           : () => onSelect!(photo),

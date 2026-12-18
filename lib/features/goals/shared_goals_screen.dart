@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../integration/item_links_button.dart';
+import '../integration/shared_item_link.dart';
 import '../../core/l10n/onlytwo_localization.dart';
 
 import '../help/app_help.dart';
@@ -200,12 +202,24 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
       title: Text(goal.details.title),
       subtitle: _details(goal.details.planning),
       trailing: editable
-          ? PopupMenuButton<bool>(
-              tooltip: tr(context, 'Opciones de la meta'),
-              onSelected: (remove) => remove ? _delete(goal) : _edit(goal),
-              itemBuilder: (_) => const [
-                PopupMenuItem(value: false, child: CopyText('Editar')),
-                PopupMenuItem(value: true, child: CopyText('Borrar')),
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                ItemLinksButton(
+                  repository: widget.repository!,
+                  item: (
+                    ref: (kind: SharedItemKind.goal, id: goal.id),
+                    title: goal.details.title,
+                  ),
+                ),
+                PopupMenuButton<bool>(
+                  tooltip: tr(context, 'Opciones de la meta'),
+                  onSelected: (remove) => remove ? _delete(goal) : _edit(goal),
+                  itemBuilder: (_) => const [
+                    PopupMenuItem(value: false, child: CopyText('Editar')),
+                    PopupMenuItem(value: true, child: CopyText('Borrar')),
+                  ],
+                ),
               ],
             )
           : null,

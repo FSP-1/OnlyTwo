@@ -12,18 +12,21 @@ class JournalReadingPage extends StatelessWidget {
     super.key,
     required this.entry,
     this.photo,
+    this.links,
     this.editable = false,
   });
 
   final JournalEntry entry;
   final Future<AlbumPhoto?>? photo;
   final bool editable;
+  final Widget? links;
 
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
       title: const CopyText('Leer entrada'),
       actions: [
+        ?links,
         if (editable) ...[
           IconButton(
             tooltip: tr(context, 'Editar entrada'),
