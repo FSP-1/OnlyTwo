@@ -11,6 +11,7 @@ import 'package:flutter/services.dart' show rootBundle;
 import 'package:material_ui/material_ui.dart';
 
 import 'core/l10n/onlytwo_localization.dart';
+import 'core/navigation/home_navigation.dart';
 import 'core/notifications/local_notifications.dart';
 import 'features/activities/couple_activities_screen.dart';
 import 'features/album/shared_album_screen.dart';
@@ -53,6 +54,7 @@ class OnlyTwoApp extends StatefulWidget {
 
 class _OnlyTwoAppState extends State<OnlyTwoApp> {
   final _activity = ValueNotifier<int>(0);
+  final _shell = GlobalKey<_OnlyTwoShellState>();
   final _appearance = AppearanceController();
   final _language = LanguagePreference();
 
@@ -88,9 +90,13 @@ class _OnlyTwoAppState extends State<OnlyTwoApp> {
       builder: (_, child) => Listener(
         onPointerDown: (_) => _activity.value++,
         onPointerSignal: (_) => _activity.value++,
-        child: child,
+        child: HomeNavigation(
+          selectHome: () => _shell.currentState?._select(_Section.home),
+          child: child!,
+        ),
       ),
       home: _OnlyTwoShell(
+        key: _shell,
         activity: _activity,
         appearance: _appearance,
         language: _language,
@@ -103,6 +109,7 @@ enum _Section { home, chat, couple, settings }
 
 class _OnlyTwoShell extends StatefulWidget {
   const _OnlyTwoShell({
+    super.key,
     required this.activity,
     required this.appearance,
     required this.language,

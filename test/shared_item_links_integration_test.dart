@@ -116,7 +116,8 @@ void main() {
       );
       await tester.tap(find.text('Salida'));
       await tester.pumpAndSettle();
-      expect(find.text('Viaje'), findsWidgets);
+      expect(find.text('Calendario compartido'), findsOneWidget);
+      expect(find.text('Salida'), findsOneWidget);
 
       await tester.runAsync(() async {
         final sender = peer('a');

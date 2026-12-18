@@ -44,11 +44,15 @@ class SharedCalendarScreen extends StatefulWidget {
     this.clock = DateTime.now,
     this.automaticSync = false,
     this.reminders,
+    this.initialDay,
+    this.focusedId,
   });
 
   final PairingRepository repository;
   final bool automaticSync;
   final CalendarNotifications? reminders;
+  final DateTime? initialDay;
+  final String? focusedId;
   final DateTime Function() clock;
 
   @override
@@ -57,9 +61,13 @@ class SharedCalendarScreen extends StatefulWidget {
 
 class _SharedCalendarScreenState extends State<SharedCalendarScreen>
     with RelationshipUpdates<SharedCalendarScreen> {
-  late DateTime _selected = CalendarDetails.civilDay(widget.clock().toLocal());
+  late DateTime _selected = CalendarDetails.civilDay(
+    widget.initialDay ?? widget.clock().toLocal(),
+  );
   DateTime get _month => DateTime.utc(_selected.year, _selected.month);
-  _CalendarMode _mode = _CalendarMode.month;
+  late _CalendarMode _mode = widget.initialDay == null
+      ? _CalendarMode.month
+      : _CalendarMode.day;
   late Future<_CalendarView> _calendar = widget.repository.loadCalendar();
   bool _busy = false;
 
@@ -341,6 +349,9 @@ class _SharedCalendarScreenState extends State<SharedCalendarScreen>
           final eventsByDay = <DateTime, List<SharedCalendarEvent>>{};
           for (var year = start.year; year <= end.year; year++) {
             for (final event in calendar.events) {
+              if (widget.focusedId != null && widget.focusedId != event.id) {
+                continue;
+              }
               final day = event.dayIn(year);
               if (day == null || day.isBefore(start) || day.isAfter(end)) {
                 continue;

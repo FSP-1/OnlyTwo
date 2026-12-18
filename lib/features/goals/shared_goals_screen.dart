@@ -17,15 +17,21 @@ class SharedGoalsScreen extends StatefulWidget {
     super.key,
     required PairingRepository this.repository,
     this.automaticSync = false,
+    this.focusedId,
+    this.initialWishes = false,
   }) : archivedGoals = const [];
 
   const SharedGoalsScreen.archived({super.key, required List<SharedGoal> goals})
     : repository = null,
       automaticSync = false,
-      archivedGoals = goals;
+      archivedGoals = goals,
+      focusedId = null,
+      initialWishes = false;
 
   final PairingRepository? repository;
   final bool automaticSync;
+  final String? focusedId;
+  final bool initialWishes;
   final List<SharedGoal> archivedGoals;
 
   @override
@@ -36,7 +42,7 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
     with RelationshipUpdates<SharedGoalsScreen> {
   late Future<_Goals>? _goals = widget.repository?.loadGoals();
   bool _busy = false;
-  bool _wishes = false;
+  late bool _wishes = widget.initialWishes;
 
   @override
   void initState() {
@@ -122,14 +128,23 @@ class _SharedGoalsScreenState extends State<SharedGoalsScreen>
   Widget _list(List<SharedGoal> goals, {bool editable = false}) {
     final visible = widget.repository == null
         ? goals
-        : goals.where((goal) => goal.details.planning.wish == _wishes).toList();
+        : goals
+              .where(
+                (goal) => widget.focusedId == null
+                    ? goal.details.planning.wish == _wishes
+                    : goal.id == widget.focusedId,
+              )
+              .toList();
     final pending = visible.where((goal) => !goal.details.completed);
     final completed = visible.where((goal) => goal.details.completed);
     return ListView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(16),
       children: [
-        if (!_wishes && widget.repository != null && visible.isNotEmpty)
+        if (widget.focusedId == null &&
+            !_wishes &&
+            widget.repository != null &&
+            visible.isNotEmpty)
           _progress(completed.length, visible.length),
         if (visible.isEmpty)
           Center(

@@ -2,8 +2,10 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/onlytwo_localization.dart';
+import '../../core/navigation/home_navigation.dart';
 import '../pairing/pairing_repository.dart';
 import 'shared_item_link.dart';
+import 'shared_item_navigation.dart';
 
 class ItemLinksButton extends StatelessWidget {
   const ItemLinksButton({
@@ -55,7 +57,7 @@ class _ItemLinksDialogState extends State<_ItemLinksDialog> {
   static const _storage = FlutterSecureStorage();
   static const _helpKey = 'onlytwo.item_links.help_seen';
 
-  late SharedItem _item = widget.initialItem;
+  late final SharedItem _item = widget.initialItem;
   late Future<_ItemLinks> _links = widget.repository.loadItemLinks(_item.ref);
   final _search = TextEditingController();
   SharedItemKind? _kind;
@@ -191,13 +193,7 @@ class _ItemLinksDialogState extends State<_ItemLinksDialog> {
           : Text(MaterialLocalizations.of(context).formatCompactDate(date)),
       onTap: !linked || _saving
           ? null
-          : () => setState(() {
-              _item = (ref: item.ref, title: item.title);
-              _kind = null;
-              _search.clear();
-              _error = null;
-              _links = widget.repository.loadItemLinks(item.ref);
-            }),
+          : () => openSharedItem(context, widget.repository, item.ref),
       trailing: IconButton(
         tooltip: tr(context, linked ? 'Quitar vínculo' : 'Vincular elemento'),
         icon: Icon(
@@ -381,6 +377,11 @@ class _ItemLinksDialogState extends State<_ItemLinksDialog> {
         ),
       ),
       actions: [
+        TextButton.icon(
+          onPressed: () => HomeNavigation.goHome(context),
+          icon: const Icon(Icons.home_outlined),
+          label: const CopyText('Ir a Inicio'),
+        ),
         TextButton(
           onPressed: () => Navigator.pop(context),
           child: const CopyText('Cerrar'),

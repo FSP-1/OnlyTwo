@@ -1,12 +1,29 @@
-enum MilestoneKind { linked, calendar, photo, journal, unlinked, anniversary }
+import '../integration/shared_item_link.dart';
+
+enum MilestoneKind {
+  linked,
+  calendar,
+  photo,
+  journal,
+  unlinked,
+  anniversary,
+  goal,
+}
 
 class RelationshipMilestone {
-  RelationshipMilestone(this.kind, DateTime date, {this.title})
-    : day = DateTime.utc(date.year, date.month, date.day);
+  RelationshipMilestone(
+    this.kind,
+    DateTime date, {
+    this.title,
+    this.source,
+    this.relatedCount = 0,
+  }) : day = DateTime.utc(date.year, date.month, date.day);
 
   final MilestoneKind kind;
   final DateTime day;
   final String? title;
+  final SharedItemRef? source;
+  final int relatedCount;
 
   List<Object?> encode() => [kind.name, day.millisecondsSinceEpoch, title];
 

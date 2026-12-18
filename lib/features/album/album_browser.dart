@@ -267,7 +267,7 @@ String albumPhotoTitle(BuildContext context, AlbumPhoto photo) =>
     ? tr(context, photo.incoming ? 'Foto de tu pareja' : 'Tu foto')
     : photo.caption;
 
-Future<void> _openPhoto(
+Future<void> openAlbumPhoto(
   BuildContext context,
   AlbumPhoto photo,
   Widget? action,
@@ -346,7 +346,7 @@ class _PhotoGrid extends StatelessWidget {
                   children: [
                     InkWell(
                       onTap: selected == null
-                          ? () => _openPhoto(
+                          ? () => openAlbumPhoto(
                               context,
                               photo,
                               photoAction?.call(photo),

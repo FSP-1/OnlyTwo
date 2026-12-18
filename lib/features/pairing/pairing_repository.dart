@@ -758,13 +758,59 @@ class PairingRepository {
     if (session == null || !session.active) {
       return (active: false, milestones: const <RelationshipMilestone>[]);
     }
+    final activity = state.activity;
+    final ownWinsTie = session.role == PairingRole.inviter;
+    final photos = activity.albumPhotos();
+    final journal = activity.journalEntries();
+    final goals = activity.goals(ownWinsTie: ownWinsTie);
+    final dates = _relationshipDates(activity, session);
+    final refs = <SharedItemRef>{
+      for (final date in dates) ?date.source,
+      for (final photo in photos) (kind: SharedItemKind.photo, id: photo.id),
+      for (final entry in journal) (kind: SharedItemKind.journal, id: entry.id),
+      for (final goal in goals) (kind: SharedItemKind.goal, id: goal.id),
+    };
+    final counts = <SharedItemRef, int>{};
+    final visited = <String>{};
+    for (final pending in [...activity.own.values, ...activity.peer.values]) {
+      final link = pending.event.link;
+      if (link == null ||
+          !visited.add(link.scope) ||
+          !refs.contains(link.first) ||
+          !refs.contains(link.second) ||
+          _linkEvent(state, link.scope)?.value != 1) {
+        continue;
+      }
+      counts.update(link.first, (count) => count + 1, ifAbsent: () => 1);
+      counts.update(link.second, (count) => count + 1, ifAbsent: () => 1);
+    }
+    final milestones = _timeline(
+      [
+        ...dates,
+        for (final goal in goals)
+          if (goal.details.planning.due case final day?)
+            RelationshipMilestone(
+              MilestoneKind.goal,
+              day,
+              title: goal.details.title,
+              source: (kind: SharedItemKind.goal, id: goal.id),
+            ),
+      ],
+      photos,
+      journal,
+    );
     return (
       active: true,
-      milestones: _timeline(
-        _relationshipDates(state.activity, session),
-        state.activity.albumPhotos(),
-        state.activity.journalEntries(),
-      ),
+      milestones: [
+        for (final item in milestones)
+          RelationshipMilestone(
+            item.kind,
+            item.day,
+            title: item.title,
+            source: item.source,
+            relatedCount: counts[item.source] ?? 0,
+          ),
+      ],
     );
   });
 
@@ -783,6 +829,7 @@ class PairingRepository {
             : MilestoneKind.calendar,
         event.details.day,
         title: event.isAnniversary ? null : event.details.title,
+        source: (kind: SharedItemKind.calendar, id: event.id),
       ),
   ];
 
@@ -2074,10 +2121,18 @@ List<RelationshipMilestone> _timeline(
         MilestoneKind.photo,
         photo.createdAt.toLocal(),
         title: photo.caption.isEmpty ? null : photo.caption,
+        source: (kind: SharedItemKind.photo, id: photo.id),
       ),
     for (final entry in journal)
       if (!entry.localOnly)
-        RelationshipMilestone(MilestoneKind.journal, entry.note.entryDate),
+        RelationshipMilestone(
+          MilestoneKind.journal,
+          entry.note.entryDate,
+          title: entry.note.details.title.isEmpty
+              ? null
+              : entry.note.details.title,
+          source: (kind: SharedItemKind.journal, id: entry.id),
+        ),
   ]..sort(RelationshipMilestone.newestFirst),
 );
 

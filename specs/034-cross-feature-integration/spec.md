@@ -4,7 +4,7 @@ Desde una cita, meta, foto o entrada compartida del diario se pueden consultar, 
 
 ## Criterios de aceptación
 
-- El vínculo se puede recorrer en ambos sentidos desde «Elementos vinculados».
+- El vínculo se puede recorrer en ambos sentidos desde «Elementos vinculados». Tocar un elemento abre la cita, meta, foto o entrada original.
 - Los nombres y textos se leen desde los elementos originales. Si un elemento se borra, su vínculo deja de mostrarse.
 - Los vínculos se comparten por Bluetooth o Wi-Fi Direct usando la cola y los acuses existentes. Pueden llegar antes que los elementos.
 - Las entradas privadas quedan fuera del selector y de la sincronización.

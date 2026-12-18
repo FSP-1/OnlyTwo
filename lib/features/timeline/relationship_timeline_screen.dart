@@ -2,6 +2,8 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../core/l10n/onlytwo_localization.dart';
 import '../help/app_help.dart';
+import '../integration/item_links_button.dart';
+import '../integration/shared_item_navigation.dart';
 import '../pairing/pairing_repository.dart';
 import '../pairing/relationship_updates.dart';
 import 'relationship_milestone.dart';
@@ -12,15 +14,18 @@ class RelationshipTimelineScreen extends StatefulWidget {
   const RelationshipTimelineScreen({
     super.key,
     required PairingRepository this.repository,
+    this.clock = DateTime.now,
   }) : archivedMilestones = const [];
 
   const RelationshipTimelineScreen.archived({
     super.key,
     required List<RelationshipMilestone> milestones,
+    this.clock = DateTime.now,
   }) : repository = null,
        archivedMilestones = milestones;
 
   final PairingRepository? repository;
+  final DateTime Function() clock;
   final List<RelationshipMilestone> archivedMilestones;
 
   @override
@@ -66,7 +71,10 @@ class _RelationshipTimelineScreenState extends State<RelationshipTimelineScreen>
       ),
     ),
     body: widget.repository == null
-        ? _MilestoneList(milestones: widget.archivedMilestones)
+        ? _MilestoneList(
+            milestones: widget.archivedMilestones,
+            today: widget.clock(),
+          )
         : FutureBuilder<_Timeline>(
             future: _timeline,
             builder: (context, snapshot) {
@@ -93,7 +101,11 @@ class _RelationshipTimelineScreenState extends State<RelationshipTimelineScreen>
               }
               return RefreshIndicator(
                 onRefresh: _refresh,
-                child: _MilestoneList(milestones: view.milestones),
+                child: _MilestoneList(
+                  milestones: view.milestones,
+                  today: widget.clock(),
+                  repository: widget.repository,
+                ),
               );
             },
           ),
@@ -101,7 +113,13 @@ class _RelationshipTimelineScreenState extends State<RelationshipTimelineScreen>
 }
 
 class _MilestoneList extends StatefulWidget {
-  const _MilestoneList({required this.milestones});
+  const _MilestoneList({
+    required this.milestones,
+    required this.today,
+    this.repository,
+  });
+  final DateTime today;
+  final PairingRepository? repository;
   final List<RelationshipMilestone> milestones;
 
   @override
@@ -111,6 +129,10 @@ class _MilestoneList extends StatefulWidget {
 class _MilestoneListState extends State<_MilestoneList> {
   MilestoneKind? _category;
   bool _horizontal = false;
+  bool _cards = false;
+  bool _reverse = false;
+  bool _pastDates = false;
+  bool _linkedOnly = false;
   final _horizontalScroll = ScrollController();
 
   @override
@@ -121,9 +143,20 @@ class _MilestoneListState extends State<_MilestoneList> {
 
   @override
   Widget build(BuildContext context) {
-    final visible = widget.milestones
-        .where((milestone) => _category == null || milestone.kind == _category)
-        .toList();
+    final now = widget.today;
+    final today = DateTime.utc(now.year, now.month, now.day);
+    final visible = widget.milestones.where((milestone) {
+      final day = milestone.day;
+      return (_category == null || milestone.kind == _category) &&
+          (!_linkedOnly || milestone.relatedCount > 0) &&
+          (!_pastDates ||
+              (day.year < today.year &&
+                  day.month == today.month &&
+                  day.day == today.day));
+    }).toList()..sort(RelationshipMilestone.newestFirst);
+    if (_reverse) {
+      visible.sort((a, b) => RelationshipMilestone.newestFirst(b, a));
+    }
     return Column(
       children: [
         Padding(
@@ -158,14 +191,85 @@ class _MilestoneListState extends State<_MilestoneList> {
                       ? Icons.view_agenda_outlined
                       : Icons.view_carousel_outlined,
                 ),
-                onPressed: () => setState(() => _horizontal = !_horizontal),
+                onPressed: () => setState(() {
+                  _horizontal = !_horizontal;
+                  _cards = false;
+                }),
               ),
+              IconButton(
+                tooltip: tr(context, 'Vista de tarjetas'),
+                isSelected: _cards,
+                icon: const Icon(Icons.grid_view),
+                onPressed: () => setState(() {
+                  _cards = !_cards;
+                  _horizontal = false;
+                }),
+              ),
+              IconButton(
+                tooltip: tr(
+                  context,
+                  _reverse ? 'Más recientes primero' : 'Más antiguos primero',
+                ),
+                icon: const Icon(Icons.swap_vert),
+                onPressed: () => setState(() => _reverse = !_reverse),
+              ),
+              FilterChip(
+                label: const CopyText('Un día como hoy'),
+                selected: _pastDates,
+                onSelected: (value) => setState(() => _pastDates = value),
+              ),
+              if (widget.repository != null)
+                FilterChip(
+                  label: const CopyText('Con vínculos'),
+                  selected: _linkedOnly,
+                  onSelected: (value) => setState(() => _linkedOnly = value),
+                ),
             ],
           ),
         ),
         Expanded(
           child: visible.isEmpty
               ? Center(child: Text(tr(context, 'Todavía no hay hitos.')))
+              : _cards
+              ? LayoutBuilder(
+                  builder: (context, constraints) {
+                    final columns = (constraints.maxWidth / 280).floor().clamp(
+                      1,
+                      3,
+                    );
+                    return ListView.builder(
+                      key: const ValueKey('timeline-cards'),
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.all(16),
+                      itemCount: (visible.length + columns - 1) ~/ columns,
+                      itemBuilder: (_, row) => Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (
+                            var index = row * columns;
+                            index < (row + 1) * columns;
+                            index++
+                          )
+                            Expanded(
+                              child: index >= visible.length
+                                  ? const SizedBox.shrink()
+                                  : Padding(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                      ),
+                                      child: _MilestoneCard(
+                                        milestone: visible[index],
+                                        dateHeader: true,
+                                        today: today,
+                                        repository: widget.repository,
+                                      ),
+                                    ),
+                            ),
+                        ],
+                      ),
+                    );
+                  },
+                )
               : _horizontal
               ? Scrollbar(
                   controller: _horizontalScroll,
@@ -184,6 +288,8 @@ class _MilestoneListState extends State<_MilestoneList> {
                         child: _MilestoneCard(
                           milestone: visible[index],
                           dateHeader: true,
+                          today: today,
+                          repository: widget.repository,
                         ),
                       ),
                     ),
@@ -194,12 +300,33 @@ class _MilestoneListState extends State<_MilestoneList> {
                   physics: const AlwaysScrollableScrollPhysics(),
                   padding: const EdgeInsets.all(16),
                   itemCount: visible.length,
-                  itemBuilder: (_, index) => _MilestoneCard(
-                    milestone: visible[index],
-                    dateHeader:
-                        index == 0 ||
-                        visible[index - 1].day != visible[index].day,
-                  ),
+                  itemBuilder: (context, index) {
+                    final item = visible[index];
+                    final prior = index == 0 ? null : visible[index - 1].day;
+                    final newMonth =
+                        prior?.year != item.day.year ||
+                        prior?.month != item.day.month;
+                    return Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        if (newMonth)
+                          Padding(
+                            padding: const EdgeInsets.fromLTRB(8, 12, 8, 0),
+                            child: Text(
+                              MaterialLocalizations.of(context)
+                                  .formatMonthYear(item.day),
+                              style: Theme.of(context).textTheme.titleLarge,
+                            ),
+                          ),
+                        _MilestoneCard(
+                          milestone: item,
+                          dateHeader: prior != item.day,
+                          today: today,
+                          repository: widget.repository,
+                        ),
+                      ],
+                    );
+                  },
                 ),
         ),
       ],
@@ -217,16 +344,28 @@ class _MilestoneListState extends State<_MilestoneList> {
   MilestoneKind.journal => ('Entrada del diario', Icons.menu_book_outlined),
   MilestoneKind.unlinked => ('Cierre del vínculo', Icons.link_off),
   MilestoneKind.anniversary => ('Aniversario', Icons.favorite),
+  MilestoneKind.goal => ('Meta con fecha límite', Icons.flag_outlined),
 };
 
 class _MilestoneCard extends StatelessWidget {
-  const _MilestoneCard({required this.milestone, required this.dateHeader});
+  const _MilestoneCard({
+    required this.milestone,
+    required this.dateHeader,
+    required this.today,
+    this.repository,
+  });
+  final DateTime today;
+  final PairingRepository? repository;
   final RelationshipMilestone milestone;
   final bool dateHeader;
 
   @override
   Widget build(BuildContext context) {
     final (label, icon) = _milestoneStyle(milestone.kind);
+    final title = milestone.title ?? tr(context, label);
+    final source = milestone.source;
+    final repo = repository;
+    final upcoming = milestone.day.isAfter(today);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -245,8 +384,29 @@ class _MilestoneCard extends StatelessWidget {
         Card(
           child: ListTile(
             leading: Icon(icon),
-            title: Text(milestone.title ?? tr(context, label)),
-            subtitle: milestone.title == null ? null : Text(tr(context, label)),
+            title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+            subtitle: Text(
+              [
+                if (milestone.title != null) tr(context, label),
+                if (upcoming) tr(context, 'Próximamente'),
+                if (milestone.relatedCount > 0)
+                  tr(
+                    context,
+                    milestone.relatedCount == 1 ? '1 vínculo' : '{n} vínculos',
+                    {'n': milestone.relatedCount},
+                  ),
+              ].join(' · '),
+            ),
+            onTap: source == null || repo == null
+                ? null
+                : () => openSharedItem(context, repo, source),
+            trailing:
+                source == null || repo == null || milestone.relatedCount == 0
+                ? null
+                : ItemLinksButton(
+                    repository: repo,
+                    item: (ref: source, title: title),
+                  ),
           ),
         ),
       ],
