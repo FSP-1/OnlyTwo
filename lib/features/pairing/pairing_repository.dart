@@ -16,6 +16,7 @@ import '../calendar/shared_calendar_event.dart';
 import '../goals/shared_goal.dart';
 import '../journal/journal_entry.dart';
 import '../chat/chat_message.dart';
+import '../chat/sync_checkpoint.dart';
 import '../chat/sync_control.dart';
 import '../couple/couple_activity.dart';
 import '../couple/shared_partner_profile.dart';
@@ -1406,19 +1407,66 @@ class PairingRepository {
     return changed;
   }
 
-  Future<bool?> isSyncLeader() => _serial(() async {
-    final session = (await _current()).session;
-    return session?.active == true
-        ? session!.role == PairingRole.inviter
-        : null;
+  Future<({String sessionId, bool leader, SyncCheckpoint checkpoint})?>
+  loadNearbySync() => _serial(() async {
+    final state = await _current();
+    final session = state.session;
+    if (session?.active != true) return null;
+    return (
+      sessionId: session!.invite.sessionId,
+      leader: session.role == PairingRole.inviter,
+      checkpoint: state.syncCheckpoint,
+    );
   });
+
+  Future<({List<ChatMessage> messages, CoupleActivity activity})>
+  loadSyncQueue({String? sessionId}) => _serial(() async {
+    final state = await _current();
+    _checkNearbySession(state, sessionId);
+    return (messages: state.messages, activity: state.activity);
+  });
+
+  Future<void> completeNearbyRound(String sessionId, SyncControl control) =>
+      _serial(() async {
+        final state = await _current();
+        _checkNearbySession(state, sessionId);
+        if (state.syncCheckpoint.pendingRound != control.roundId) return;
+        await _write(
+          state.withSyncCheckpoint(
+            SyncCheckpoint(lastCompletedRound: control.roundId),
+          ),
+          notify: false,
+        );
+      });
+
+  static void _checkNearbySession(_Lifecycle state, String? sessionId) {
+    if (sessionId != null &&
+        (state.session?.active != true ||
+            state.session?.invite.sessionId != sessionId)) {
+      throw const TransportException(
+        'El vínculo cambió durante la sincronización.',
+      );
+    }
+  }
 
   Future<String> prepareSyncControl(
     ChatTransport transport,
-    SyncControl control,
-  ) => _serial(() async {
+    SyncControl control, {
+    String? sessionId,
+  }) => _serial(() async {
+    var state = await _current();
+    _checkNearbySession(state, sessionId);
+    if (sessionId != null &&
+        (control.step == SyncStep.offer || control.step == SyncStep.ready)) {
+      state = state.withSyncCheckpoint(
+        SyncCheckpoint(
+          lastCompletedRound: state.syncCheckpoint.lastCompletedRound,
+          pendingRound: control.roundId,
+        ),
+      );
+    }
     final prepared = await _prepareFrame(
-      await _current(),
+      state,
       transport.encryption,
       control.encode(),
     );
@@ -1429,22 +1477,27 @@ class PairingRepository {
   Future<bool> acceptChatMessage(ChatTransport transport, String wire) async =>
       (await receiveChatFrame(transport, wire)).changed;
 
-  Future<({bool changed, SyncControl? control})> receiveChatFrame(
-    ChatTransport transport,
-    String wire,
-  ) => _serial(() async {
+  Future<({bool changed, SyncControl? control, String? sessionId})>
+  receiveChatFrame(ChatTransport transport, String wire) => _serial(() async {
     final received = await _readFrame(wire, transport.encryption);
-    if (received == null) return (changed: false, control: null);
+    if (received == null) {
+      return (changed: false, control: null, sessionId: null);
+    }
     final control = transport == ChatTransport.sms
         ? null
         : SyncControl.decode(received.bytes);
     if (control != null) {
       await _write(received.state, notify: false);
-      return (changed: false, control: control);
+      return (
+        changed: false,
+        control: control,
+        sessionId: received.state.session!.invite.sessionId,
+      );
     }
     return (
       changed: await _acceptChatPayload(transport, received),
       control: null,
+      sessionId: null,
     );
   });
 
@@ -2191,6 +2244,7 @@ class _Lifecycle {
     this.activity = const CoupleActivity(),
     this.albumOrganization = const AlbumOrganization(),
     this.privateJournal = const [],
+    this.syncCheckpoint = const SyncCheckpoint(),
   });
 
   factory _Lifecycle.decode(String stored) {
@@ -2213,6 +2267,7 @@ class _Lifecycle {
             ? CoupleActivity.decode(data['activity'])
             : const CoupleActivity(),
         albumOrganization: AlbumOrganization.decode(data['albumOrganization']),
+        syncCheckpoint: SyncCheckpoint.decode(data['syncCheckpoint']),
         privateJournal: switch (data['privateJournal']) {
           null => const [],
           List<Object?> items => List.unmodifiable(
@@ -2238,6 +2293,7 @@ class _Lifecycle {
   final CoupleActivity activity;
   final AlbumOrganization albumOrganization;
   final List<JournalEntry> privateJournal;
+  final SyncCheckpoint syncCheckpoint;
 
   List<JournalEntry> get journalEntries => List.unmodifiable(
     <JournalEntry>[...activity.journalEntries(), ...privateJournal]
@@ -2266,6 +2322,9 @@ class _Lifecycle {
       counters: sameActiveSession ? counters : const {},
       messages: sameActiveSession ? messages : const [],
       privateJournal: sameActiveSession ? privateJournal : const [],
+      syncCheckpoint: sameActiveSession
+          ? syncCheckpoint
+          : const SyncCheckpoint(),
       activity: sameActiveSession ? activity : const CoupleActivity(),
       albumOrganization: sameActiveSession
           ? albumOrganization
@@ -2281,6 +2340,7 @@ class _Lifecycle {
     activity: activity,
     albumOrganization: albumOrganization,
     privateJournal: privateJournal,
+    syncCheckpoint: syncCheckpoint,
   );
 
   _Lifecycle withCounters(
@@ -2294,6 +2354,7 @@ class _Lifecycle {
     activity: activity,
     albumOrganization: albumOrganization,
     privateJournal: privateJournal,
+    syncCheckpoint: syncCheckpoint,
   );
 
   _Lifecycle withMessages(List<ChatMessage> messages) => _Lifecycle(
@@ -2304,6 +2365,7 @@ class _Lifecycle {
     activity: activity,
     albumOrganization: albumOrganization,
     privateJournal: privateJournal,
+    syncCheckpoint: syncCheckpoint,
   );
 
   _Lifecycle withActivity(CoupleActivity activity) => _Lifecycle(
@@ -2314,6 +2376,7 @@ class _Lifecycle {
     activity: activity,
     albumOrganization: albumOrganization,
     privateJournal: privateJournal,
+    syncCheckpoint: syncCheckpoint,
   );
 
   _Lifecycle withAlbumOrganization(AlbumOrganization organization) =>
@@ -2325,6 +2388,7 @@ class _Lifecycle {
         activity: activity,
         albumOrganization: organization,
         privateJournal: privateJournal,
+        syncCheckpoint: syncCheckpoint,
       );
 
   _Lifecycle withPrivateJournal(List<JournalEntry> entries) => _Lifecycle(
@@ -2335,9 +2399,23 @@ class _Lifecycle {
     activity: activity,
     albumOrganization: albumOrganization,
     privateJournal: List.unmodifiable(entries),
+    syncCheckpoint: syncCheckpoint,
+  );
+
+  _Lifecycle withSyncCheckpoint(SyncCheckpoint checkpoint) => _Lifecycle(
+    session: session,
+    archives: archives,
+    counters: counters,
+    messages: messages,
+    activity: activity,
+    albumOrganization: albumOrganization,
+    privateJournal: privateJournal,
+    syncCheckpoint: checkpoint,
   );
 
   String encode() => jsonEncode({
+    if (session?.active == true && !syncCheckpoint.isEmpty)
+      'syncCheckpoint': syncCheckpoint.encode(),
     if (session?.active == true && !activity.isEmpty)
       'activity': activity.encode(),
     if (session?.active == true && !albumOrganization.isEmpty)

@@ -10,16 +10,32 @@ class NearbySync {
   final DateTime Function() _clock;
   static const _retryDelay = Duration(seconds: 6);
   Future<void> _tail = Future.value();
+  String? _sessionId;
   SyncControl? _state;
   DateTime? _retryAt;
 
   Future<void> run({
+    required String sessionId,
     required bool leader,
     required Future<void> Function(SyncControl) send,
     required SyncBatch batch,
+    required Future<void> Function(SyncControl) complete,
     SyncControl? received,
   }) {
-    final work = _tail.then((_) => _run(leader, send, batch, received));
+    final work = _tail.then((_) async {
+      if (_sessionId != sessionId) {
+        _sessionId = sessionId;
+        _state = null;
+        _retryAt = null;
+      }
+      try {
+        await _run(leader, send, batch, complete, received);
+      } catch (_) {
+        _state = null;
+        _retryAt = null;
+        rethrow;
+      }
+    });
     _tail = work.then<void>((_) {}, onError: (Object _, StackTrace _) {});
     return work;
   }
@@ -28,6 +44,7 @@ class NearbySync {
     bool leader,
     Future<void> Function(SyncControl) send,
     SyncBatch batch,
+    Future<void> Function(SyncControl) complete,
     SyncControl? received,
   ) async {
     final state = _state;
@@ -64,6 +81,7 @@ class NearbySync {
       _state = null;
       await batch(receiptsOnly: false);
       await send(received.next(SyncStep.done));
+      await complete(received);
       _retryAt = null;
     } else if (leader &&
         state.step == SyncStep.turn &&
@@ -71,6 +89,7 @@ class NearbySync {
       _state = null;
       _retryAt = null;
       await batch(receiptsOnly: true);
+      await complete(received);
     }
   }
 }

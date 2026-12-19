@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:collection';
 import 'dart:math';
 
@@ -39,14 +40,14 @@ class SimulatedNearbyLink {
 
   Future<void> drain({
     required int frameLimit,
-    void Function(String)? onFrame,
+    FutureOr<void> Function(String)? onFrame,
   }) async {
     while (_pending.isNotEmpty) {
       if (framesDelivered >= frameLimit) {
         throw StateError('The simulated exchange exceeded $frameLimit frames.');
       }
       final next = _pending.removeFirst();
-      onFrame?.call(next.frame);
+      if (onFrame != null) await onFrame(next.frame);
       final receiver = next.fromA ? b : a;
       await receiver.receive(next.frame, reply: next.fromA ? fromB : fromA);
       framesDelivered++;

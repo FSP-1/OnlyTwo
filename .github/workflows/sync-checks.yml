@@ -17,5 +17,5 @@ jobs:
           flutter-version: '3.50.2'
           channel: stable
       - run: flutter pub get
-      - run: dart analyze test/support/sync_scenario.dart test/sync_infrastructure_test.dart
-      - run: flutter test --no-pub test/sync_infrastructure_test.dart
+      - run: dart analyze lib/features/chat lib/features/pairing/pairing_repository.dart test/support/sync_scenario.dart test/sync_infrastructure_test.dart test/sync_engine_test.dart
+      - run: flutter test --no-pub test/sync_infrastructure_test.dart test/sync_engine_test.dart

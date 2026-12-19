@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:uuid/uuid.dart';
 
 enum SyncStep { request, offer, ready, turn, done }
@@ -11,6 +13,8 @@ class SyncControl {
 
   final SyncStep step;
   final List<int> round;
+
+  String get roundId => base64Url.encode(round);
 
   bool sameRound(SyncControl other) {
     for (var index = 0; index < round.length; index++) {

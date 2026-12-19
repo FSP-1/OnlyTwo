@@ -49,7 +49,13 @@ class PrivateChatController extends ChangeNotifier {
   }) async {
     final result = await _repository.receiveChatFrame(_transport, frame);
     if (result.control case final control?) {
-      if (reply != null) await synchronizeNearby(reply, received: control);
+      if (reply != null) {
+        await synchronizeNearby(
+          reply,
+          received: control,
+          receivedSessionId: result.sessionId,
+        );
+      }
     } else if (result.changed) {
       lastPartnerActivity = DateTime.now();
       await refresh();
@@ -89,25 +95,41 @@ class PrivateChatController extends ChangeNotifier {
   Future<void> synchronizeNearby(
     Future<void> Function(String) submit, {
     SyncControl? received,
+    String? receivedSessionId,
   }) async {
-    final leader = await _repository.isSyncLeader();
-    if (leader == null || _disposed) return;
+    final session = await _repository.loadNearbySync();
+    if (session == null ||
+        _disposed ||
+        (receivedSessionId != null && receivedSessionId != session.sessionId)) {
+      return;
+    }
     await _nearby.run(
-      leader: leader,
+      sessionId: session.sessionId,
+      leader: session.leader,
       received: received,
       send: (control) async {
         if (_disposed) {
           throw const TransportException('La pantalla del chat se cerró.');
         }
-        final frame = await _repository.prepareSyncControl(_transport, control);
+        final frame = await _repository.prepareSyncControl(
+          _transport,
+          control,
+          sessionId: session.sessionId,
+        );
         if (_disposed) {
           throw const TransportException('La pantalla del chat se cerró.');
         }
         await submit(frame);
       },
       batch: ({required receiptsOnly}) async {
-        await synchronize(submit, receiptsOnly: receiptsOnly);
+        await synchronize(
+          submit,
+          receiptsOnly: receiptsOnly,
+          sessionId: session.sessionId,
+        );
       },
+      complete: (control) =>
+          _repository.completeNearbyRound(session.sessionId, control),
     );
   }
 
@@ -152,8 +174,10 @@ class PrivateChatController extends ChangeNotifier {
     Future<void> Function(String) submit, {
     bool automatic = false,
     bool receiptsOnly = false,
+    String? sessionId,
   }) async {
-    final history = await _repository.loadChat();
+    final batch = await _repository.loadSyncQueue(sessionId: sessionId);
+    final history = batch.messages;
     final pending = [
       ...history.where(
         (message) =>
@@ -194,7 +218,7 @@ class PrivateChatController extends ChangeNotifier {
         sent++;
       }
       if (!_disposed) {
-        final activity = await _repository.loadCoupleActivity();
+        final activity = batch.activity;
         final sms = _transport == ChatTransport.sms;
         albumHeld =
             sms &&

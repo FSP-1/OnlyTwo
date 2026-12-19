@@ -14,6 +14,16 @@ Versión en desarrollo **1.2.0+3**. La [guía de la fase 3](specs/phase-3.md) de
 
 La compilación de depuración también permite probar SMS cifrados. Un mensaje o un acuse puede tener coste. Las fotos y los álbumes compartidos se intercambian por Bluetooth o Wi-Fi Direct. Para usar los nuevos formatos compartidos de la 1.1, ambos móviles deben estar actualizados.
 
+## Sincronización entre móviles
+
+Por Bluetooth y Wi-Fi Direct, OnlyTwo intercambia los cambios por turnos. El móvil que creó la invitación envía primero. Cada vínculo conserva su propio punto de control local.
+
+| Modo | Qué hace |
+| --- | --- |
+| Carga inicial | Intercambia los mensajes y cambios compartidos pendientes en ambos móviles. |
+| Incremental | Envía solo los cambios y acuses pendientes. Las nuevas escrituras durante un turno quedan en cola para la próxima ronda. |
+| Recuperación | Tras un corte o reinicio, reintenta los cambios que siguen sin acuse. Si ya se habían recibido, se confirma su recepción sin duplicarlos. |
+
 ## Qué puedes hacer
 
 | Sección | Funciones disponibles |
@@ -99,3 +109,4 @@ Siguen pendientes las pruebas de SMS, Bluetooth y Wi-Fi Direct en ambos sentidos
 - [Spec 033 · Preguntas y actividades](specs/033-couple-questions-activities/spec.md), [plan](specs/033-couple-questions-activities/plan.md) y [tareas](specs/033-couple-questions-activities/tasks.md).
 - [Spec 022 · Release & Distribution](specs/022-release-distribution/spec.md), [plan](specs/022-release-distribution/plan.md) y [tareas](specs/022-release-distribution/tasks.md).
 - [Spec 038 · Exportación del historial compartido en PDF](specs/038-shared-history-pdf/spec.md), [plan](specs/038-shared-history-pdf/plan.md) y [tareas](specs/038-shared-history-pdf/tasks.md).
+- [Spec 042 · Motor de sincronización](specs/042-sync-engine/spec.md), [plan](specs/042-sync-engine/plan.md) y [tareas](specs/042-sync-engine/tasks.md).
