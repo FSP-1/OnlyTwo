@@ -741,6 +741,13 @@ class PairingRepository {
     if (id != null && id != anniversaryEventId && previous?.details == null) {
       throw const TransportException('Esta cita ya no está en el calendario.');
     }
+    final current = previous?.details;
+    if (current != null &&
+        details != null &&
+        current.packedDay == details.packedDay &&
+        current.title == details.title) {
+      return;
+    }
     if (previous?.revision == 0xffffffff) {
       throw const TransportException('Esta cita agotó su contador de cambios.');
     }
@@ -1382,27 +1389,9 @@ class PairingRepository {
     }
     final previous = updated.activity.peer[event.scope]?.event;
     final previousRevision = previous?.revision ?? 0;
-    final wouldRestoreCalendarEvent =
-        previous?.isCalendar == true &&
-        previous?.details == null &&
-        event.details != null;
-    final wouldRestoreJournalEntry =
-        previous?.isJournal == true &&
-        previous?.journalNote == null &&
-        event.journalNote != null;
-    final wouldRestoreGoal =
-        previous?.isGoal == true &&
-        previous?.goalDetails == null &&
-        event.goalDetails != null;
-    final wouldRestoreCollection =
-        previous?.albumChange?.removed == true &&
-        event.albumChange?.name != null;
-    final changed =
-        !wouldRestoreCollection &&
-        !wouldRestoreGoal &&
-        !wouldRestoreCalendarEvent &&
-        !wouldRestoreJournalEntry &&
-        event.revision > previousRevision;
+    final wouldRestore =
+        previous?.isVersionedRemoval == true && !event.isVersionedRemoval;
+    final changed = !wouldRestore && event.revision > previousRevision;
     final duplicate = previous?.sameOperation(event) ?? false;
     final activity = changed
         ? updated.activity.set(event, incoming: true, pending: true)

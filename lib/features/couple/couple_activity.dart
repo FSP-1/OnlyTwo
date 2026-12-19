@@ -213,6 +213,12 @@ class CoupleEvent {
 
   bool get isSharedAlbum => (isAlbum && !isProfile) || albumChange != null;
 
+  bool get isVersionedRemoval =>
+      (isCalendar && details == null) ||
+      (isGoal && goalDetails == null) ||
+      (isJournal && journalNote == null) ||
+      albumChange?.removed == true;
+
   bool get requiresNearby =>
       isAlbum || albumChange != null || isJournal || isGoal || link != null;
 
@@ -623,13 +629,17 @@ class CoupleActivity {
       (incoming ? own : peer)[id]?.event.reaction ?? CoupleReaction.none;
 
   CoupleEvent? calendarEvent(String id, {required bool ownWinsTie}) {
-    final scope = CoupleEvent.calendarScope(id);
+    return _latestSharedEvent(CoupleEvent.calendarScope(id), ownWinsTie);
+  }
+
+  CoupleEvent? _latestSharedEvent(String scope, bool ownWinsTie) {
     final local = own[scope]?.event;
     final remote = peer[scope]?.event;
     if (local == null) return remote;
     if (remote == null) return local;
-    if (local.details == null && remote.details != null) return local;
-    if (remote.details == null && local.details != null) return remote;
+    if (local.isVersionedRemoval != remote.isVersionedRemoval) {
+      return local.isVersionedRemoval ? local : remote;
+    }
     if (local.revision == remote.revision) return ownWinsTie ? local : remote;
     return local.revision > remote.revision ? local : remote;
   }
@@ -670,15 +680,7 @@ class CoupleActivity {
   );
 
   CoupleEvent? collectionHeader(String id, {required bool ownWinsTie}) {
-    final scope = CoupleEvent.collectionScope(id);
-    final local = own[scope]?.event;
-    final remote = peer[scope]?.event;
-    if (local == null) return remote;
-    if (remote == null) return local;
-    if (local.albumChange!.removed) return local;
-    if (remote.albumChange!.removed) return remote;
-    if (local.revision == remote.revision) return ownWinsTie ? local : remote;
-    return local.revision > remote.revision ? local : remote;
+    return _latestSharedEvent(CoupleEvent.collectionScope(id), ownWinsTie);
   }
 
   List<AlbumCollection> albumCollections(
@@ -698,28 +700,27 @@ class CoupleActivity {
         (members[id] ??= {}).add(photo);
       }
     }
-    return List.unmodifiable([
-      for (final id in ids)
-        if (collectionHeader(id, ownWinsTie: ownWinsTie)?.albumChange?.name
-            case final name?)
-          AlbumCollection(
-            id,
-            name,
-            Set.unmodifiable(members[id] ?? const <String>{}),
-          ),
-    ]);
+    final collections =
+        [
+          for (final id in ids)
+            if (collectionHeader(id, ownWinsTie: ownWinsTie)?.albumChange?.name
+                case final name?)
+              AlbumCollection(
+                id,
+                name,
+                Set.unmodifiable(members[id] ?? const <String>{}),
+              ),
+        ]..sort((left, right) {
+          final byName = left.name.toLowerCase().compareTo(
+            right.name.toLowerCase(),
+          );
+          return byName == 0 ? left.id.compareTo(right.id) : byName;
+        });
+    return List.unmodifiable(collections);
   }
 
   CoupleEvent? goalEvent(String id, {required bool ownWinsTie}) {
-    final scope = CoupleEvent.goalScope(id);
-    final ours = own[scope]?.event;
-    final theirs = peer[scope]?.event;
-    if (ours == null) return theirs;
-    if (theirs == null) return ours;
-    if (ours.goalDetails == null) return ours;
-    if (theirs.goalDetails == null) return theirs;
-    if (ours.revision == theirs.revision) return ownWinsTie ? ours : theirs;
-    return ours.revision > theirs.revision ? ours : theirs;
+    return _latestSharedEvent(CoupleEvent.goalScope(id), ownWinsTie);
   }
 
   List<SharedGoal> goals({required bool ownWinsTie}) {
