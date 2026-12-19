@@ -37,12 +37,16 @@ class SimulatedNearbyLink {
   Future<void> fromB(String frame) async =>
       _pending.add((fromA: false, frame: frame));
 
-  Future<void> drain({required int frameLimit}) async {
+  Future<void> drain({
+    required int frameLimit,
+    void Function(String)? onFrame,
+  }) async {
     while (_pending.isNotEmpty) {
       if (framesDelivered >= frameLimit) {
         throw StateError('The simulated exchange exceeded $frameLimit frames.');
       }
       final next = _pending.removeFirst();
+      onFrame?.call(next.frame);
       final receiver = next.fromA ? b : a;
       await receiver.receive(next.frame, reply: next.fromA ? fromB : fromA);
       framesDelivered++;

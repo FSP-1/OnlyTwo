@@ -1,5 +1,5 @@
 # Tareas — Línea base y benchmarks
 
-- [ ] Definir esquema de métricas.
-- [ ] Medir cargas reproducibles.
-- [ ] Guardar la referencia y objetivos.
+- [x] Definir esquema de métricas.
+- [x] Medir cargas reproducibles.
+- [x] Guardar la referencia simulada en JSON y CSV.
