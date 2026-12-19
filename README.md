@@ -2,7 +2,7 @@
 
 OnlyTwo es un espacio privado para dos personas en Android. Funciona sin cuentas en la nube ni servidores propios. Los móviles se vinculan directamente y conservan sus datos en el dispositivo.
 
-Versión **1.1.0+2**, identificada por el tag anotado de Git **v1.1**. La [guía de la fase 2](specs/phase-2.md) recoge los incrementos de la 1.1 y el orden de las siguientes funcionalidades.
+Versión en desarrollo **1.2.0+3**. La [guía de la fase 3](specs/phase-3.md) detalla las specs de optimización y pruebas. La entrega anterior corresponde al tag **v1.1** y a la versión **1.1.0+2**. La [guía de la fase 2](specs/phase-2.md) recoge los incrementos de la 1.1 y el orden de las siguientes funcionalidades.
 
 ## Cómo funciona
 

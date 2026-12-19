@@ -15,3 +15,7 @@
 ## OnlyTwo 1.1
 
 [Guía de la fase 2](phase-2.md)
+
+## OnlyTwo 1.2
+
+[Guía de la fase 3](phase-3.md)
